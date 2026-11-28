@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script} from "forge-std/Script.sol";
+import {Settings} from "./Settings.sol";
 
 interface ISafeProxyFactory {
     function proxyCreationCode() external view returns (bytes memory);
@@ -29,7 +29,7 @@ interface ISafe {
 /// handler, all deployed on 99901) whose address follows from its owners, threshold and salt nonce, so it
 /// can be named as a fee recipient before it exists.
 /// Env: TREASURY_SAFE_OWNERS (comma-separated), TREASURY_SAFE_THRESHOLD (default 2), TREASURY_SAFE_SALT (default 0).
-abstract contract SafeTreasury is Script {
+abstract contract SafeTreasury is Settings {
     address public constant SAFE_L2 = 0x29fcB43b46531BcA003ddC8FCB67FFE91900C762;
     address public constant SAFE_FACTORY = 0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67;
     address public constant SAFE_FALLBACK_HANDLER = 0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99;
@@ -44,9 +44,9 @@ abstract contract SafeTreasury is Script {
     error SafeMismatch(address safe);
 
     function _safeConfig() internal view returns (SafeConfig memory s) {
-        s.owners = vm.envAddress("TREASURY_SAFE_OWNERS", ",");
-        s.threshold = vm.envOr("TREASURY_SAFE_THRESHOLD", uint256(2));
-        s.salt = vm.envOr("TREASURY_SAFE_SALT", uint256(0));
+        s.owners = _envAddresses("TREASURY_SAFE_OWNERS");
+        s.threshold = _envOr("TREASURY_SAFE_THRESHOLD", uint256(2));
+        s.salt = _envOr("TREASURY_SAFE_SALT", uint256(0));
         if (s.threshold == 0 || s.threshold > s.owners.length) revert BadSafeConfig();
     }
 

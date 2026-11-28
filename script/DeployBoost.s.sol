@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script, console} from "forge-std/Script.sol";
+import {console} from "forge-std/Script.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SapperBoost} from "../src/SapperBoost.sol";
 import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
 import {ISapperFindings, ISapperControl} from "../src/interfaces/ISapperFindings.sol";
+import {Settings} from "./Settings.sol";
 
 /// @notice Deploys SapperBoost beside an existing settlement gate and writes
 /// deployments/<name>.boost.json. The contract has no owner, so there is nothing to hand over; the
@@ -14,7 +15,7 @@ import {ISapperFindings, ISapperControl} from "../src/interfaces/ISapperFindings
 /// SapperSettlementGate in deployments/<name>.json), BOOST_NOTICE (seconds, default 7 days),
 /// BOOST_EXIT_WINDOW (default 3 days), BOOST_MAX_OPEN (default 120 days, the gate's longest
 /// claim-to-settlement path, and never less).
-contract DeployBoost is Script {
+contract DeployBoost is Settings {
     /// @notice The gate's longest claim-to-settlement path at its limits: 30 days to rate, 30 to
     /// review and 60 of settlement grace. Used for a gate that does not report its own limits.
     uint256 public constant LONGEST_SETTLEMENT = 120 days;
@@ -24,16 +25,16 @@ contract DeployBoost is Script {
     error MaxOpenTooShort(uint256 maxOpen, uint256 longestSettlement);
 
     function run() external returns (SapperBoost boost) {
-        address gate = vm.envOr("GATE", address(0));
+        address gate = _envOr("GATE", address(0));
         if (gate == address(0)) {
             gate = vm.parseJsonAddress(vm.readFile(_path(".json")), ".SapperSettlementGate");
         }
         return deploy(
-            vm.envAddress("SAPR_TOKEN"),
+            _envAddress("SAPR_TOKEN"),
             gate,
-            vm.envOr("BOOST_NOTICE", uint256(7 days)),
-            vm.envOr("BOOST_EXIT_WINDOW", uint256(3 days)),
-            vm.envOr("BOOST_MAX_OPEN", uint256(120 days))
+            _envOr("BOOST_NOTICE", uint256(7 days)),
+            _envOr("BOOST_EXIT_WINDOW", uint256(3 days)),
+            _envOr("BOOST_MAX_OPEN", uint256(120 days))
         );
     }
 
@@ -101,7 +102,7 @@ contract DeployBoost is Script {
 
     /// @dev DEPLOYMENT_NAME names the suite's file, as in Deploy.s.sol; the default is the chain id.
     function _path(string memory suffix) private view returns (string memory) {
-        string memory name = vm.envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
+        string memory name = _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
         return string.concat(vm.projectRoot(), "/deployments/", name, suffix);
     }
 }

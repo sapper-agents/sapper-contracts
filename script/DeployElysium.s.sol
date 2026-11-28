@@ -31,7 +31,7 @@ contract DeployElysium is Deploy, SafeTreasury {
 
         c.settlementToken = USDC;
         if (USDC.code.length == 0 || IERC20Metadata(USDC).decimals() != 6) revert BadToken(USDC);
-        c.stakeToken = vm.envAddress("SAPR_TOKEN");
+        c.stakeToken = _envAddress("SAPR_TOKEN");
         if (c.stakeToken.code.length == 0 || IERC20Metadata(c.stakeToken).decimals() != 18) {
             revert BadToken(c.stakeToken);
         }
@@ -39,10 +39,10 @@ contract DeployElysium is Deploy, SafeTreasury {
         if (c.minStake == 0) revert BadToken(c.stakeToken);
 
         c.treasury = _predictSafe(_safeConfig());
-        c.keeper = vm.envOr("KEEPER", vm.parseJsonAddress(today, ".keeper"));
-        c.attester = vm.envOr("CONTROL_ATTESTER", address(0));
-        c.ratingWindow = vm.envOr("RATING_WINDOW", uint256(0));
-        c.resolverWindow = vm.envOr("RESOLVER_WINDOW", uint256(0));
+        c.keeper = _envOr("KEEPER", vm.parseJsonAddress(today, ".keeper"));
+        c.attester = _envOr("CONTROL_ATTESTER", address(0));
+        c.ratingWindow = _envOr("RATING_WINDOW", uint256(0));
+        c.resolverWindow = _envOr("RESOLVER_WINDOW", uint256(0));
         _operatorConfig(c);
         if (c.sapperCheckers.length < 3) revert TooFewCheckers(c.sapperCheckers.length);
     }

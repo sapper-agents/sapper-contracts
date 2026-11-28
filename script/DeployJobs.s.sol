@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script} from "forge-std/Script.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SapperJobs} from "../src/SapperJobs.sol";
+import {Settings} from "./Settings.sol";
 
 /// @notice Deploys SapperJobs on any chain and writes deployments/<name>.jobs.json.
 /// Required env: PROVIDER (the hot key that signs submissions; never the treasury). EVALUATOR and TREASURY
@@ -14,7 +14,7 @@ import {SapperJobs} from "../src/SapperJobs.sol";
 /// HOME_CHAIN_ID (when set, the script refuses to run on any other chain), DEPLOYMENT_NAME (the suite's
 /// file name, default the chain id). startBlock is the RPC height when the script ran, at or before the
 /// deploy block; on Arbitrum Orbit chains block.number inside the EVM is the parent chain's.
-contract DeployJobs is Script {
+contract DeployJobs is Settings {
     uint256 constant ELYSIUM = 99901;
     address constant ELYSIUM_USDC = 0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65;
 
@@ -24,12 +24,12 @@ contract DeployJobs is Script {
     error ProviderIsTreasury();
 
     function run() external returns (SapperJobs jobs) {
-        uint256 home = vm.envOr("HOME_CHAIN_ID", block.chainid);
+        uint256 home = _envOr("HOME_CHAIN_ID", block.chainid);
         if (home != block.chainid) revert WrongChain(home, block.chainid);
-        address token = vm.envOr("PAYMENT_TOKEN", block.chainid == ELYSIUM ? ELYSIUM_USDC : address(0));
+        address token = _envOr("PAYMENT_TOKEN", block.chainid == ELYSIUM ? ELYSIUM_USDC : address(0));
         if (token == address(0)) revert NoPaymentToken(block.chainid);
         if (token.code.length == 0) revert NotAToken(token);
-        address provider = vm.envAddress("PROVIDER");
+        address provider = _envAddress("PROVIDER");
         string memory suite = vm.exists(_path(".json")) ? vm.readFile(_path(".json")) : "";
         address evaluator = _setting("EVALUATOR", suite, ".keeper");
         address treasury = _setting("TREASURY", suite, ".treasury");
@@ -55,12 +55,12 @@ contract DeployJobs is Script {
     }
 
     function _setting(string memory name, string memory suite, string memory key) private view returns (address) {
-        if (bytes(suite).length == 0) return vm.envAddress(name);
-        return vm.envOr(name, vm.parseJsonAddress(suite, key));
+        if (bytes(suite).length == 0) return _envAddress(name);
+        return _envOr(name, vm.parseJsonAddress(suite, key));
     }
 
     function _path(string memory suffix) private view returns (string memory) {
-        string memory name = vm.envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
+        string memory name = _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
         return string.concat(vm.projectRoot(), "/deployments/", name, suffix);
     }
 }

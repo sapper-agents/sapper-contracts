@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script} from "forge-std/Script.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SapperFixBond} from "../src/SapperFixBond.sol";
 import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
+import {Settings} from "./Settings.sol";
 
 /// @notice Deploys the fix bond next to an existing Sapper deployment and writes
 /// deployments/<name>.fix-bond.json, constructor arguments included for verification.
@@ -20,7 +20,7 @@ import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
 ///     --verifier-url https://elysium.kinetiq.xyz/api/verify --constructor-args <constructorArgs from the json>
 ///   forge verify-contract <bond> src/SapperFixBond.sol:SapperFixBond --chain 99901 --verifier sourcify \
 ///     --constructor-args <constructorArgs from the json>
-contract DeployFixBond is Script {
+contract DeployFixBond is Settings {
     struct Config {
         address token;
         address gate;
@@ -54,15 +54,15 @@ contract DeployFixBond is Script {
     function _config() private view returns (Config memory c) {
         string memory path = _path(".json");
         string memory home = vm.exists(path) ? vm.readFile(path) : "";
-        c.token = vm.envAddress("SAPR_TOKEN");
+        c.token = _envAddress("SAPR_TOKEN");
         c.gate = _setting("GATE", home, ".SapperSettlementGate");
         c.verifier = _setting("VERIFIER", home, ".keeper");
         c.treasury = _setting("TREASURY", home, ".treasury");
-        c.owner = vm.envOr("OWNER", address(0));
+        c.owner = _envOr("OWNER", address(0));
     }
 
     function _setting(string memory name, string memory home, string memory key) private view returns (address) {
-        address fromEnv = vm.envOr(name, address(0));
+        address fromEnv = _envOr(name, address(0));
         if (fromEnv != address(0) || bytes(home).length == 0) return fromEnv;
         return vm.parseJsonAddress(home, key);
     }
@@ -84,7 +84,7 @@ contract DeployFixBond is Script {
     }
 
     function _path(string memory suffix) private view returns (string memory) {
-        string memory name = vm.envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
+        string memory name = _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
         return string.concat(vm.projectRoot(), "/deployments/", name, suffix);
     }
 }

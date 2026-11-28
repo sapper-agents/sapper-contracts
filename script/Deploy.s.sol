@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script} from "forge-std/Script.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
@@ -18,6 +17,7 @@ import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
 import {SapperReceiptLog} from "../src/SapperReceiptLog.sol";
 import {SapperOperators} from "../src/SapperOperators.sol";
 import {Severity} from "../src/interfaces/ISapperBountyPot.sol";
+import {Settings} from "./Settings.sol";
 
 /// @notice Deploys the full set and writes deployments/<DEPLOYMENT_NAME or chain id>.json.
 /// Required env: SETTLEMENT_TOKEN, TREASURY, KEEPER, GUARDIAN, RESOLVER.
@@ -32,7 +32,7 @@ import {Severity} from "../src/interfaces/ISapperBountyPot.sol";
 /// client has not opened draws only these, so a deployment without them cannot open a round on a closed
 /// contract). The checker net is deployed before the gate, whose constructor sets the claim bonds from the
 /// stake token's supply: deploy once that supply exists.
-contract Deploy is Script {
+contract Deploy is Settings {
     struct Deployment {
         address deployer;
         address scope;
@@ -73,7 +73,7 @@ contract Deploy is Script {
     error DuplicateSapperChecker(address checker);
 
     function run() external returns (Deployment memory) {
-        return deploy(vm.envOr("DEPLOYMENT_NAME", string("")));
+        return deploy(_envOr("DEPLOYMENT_NAME", string("")));
     }
 
     /// @param name Output file name under deployments/; empty means the chain id.
@@ -130,27 +130,27 @@ contract Deploy is Script {
     }
 
     function _config() internal view virtual returns (Config memory c) {
-        c.settlementToken = vm.envAddress("SETTLEMENT_TOKEN");
-        c.treasury = vm.envAddress("TREASURY");
-        c.keeper = vm.envAddress("KEEPER");
-        c.guardian = vm.envAddress("GUARDIAN");
-        c.resolver = vm.envAddress("RESOLVER");
-        c.identity = vm.envOr("IDENTITY_REGISTRY", address(0));
-        c.attester = vm.envOr("CONTROL_ATTESTER", address(0));
-        c.stakeToken = vm.envOr("STAKE_TOKEN", c.settlementToken);
+        c.settlementToken = _envAddress("SETTLEMENT_TOKEN");
+        c.treasury = _envAddress("TREASURY");
+        c.keeper = _envAddress("KEEPER");
+        c.guardian = _envAddress("GUARDIAN");
+        c.resolver = _envAddress("RESOLVER");
+        c.identity = _envOr("IDENTITY_REGISTRY", address(0));
+        c.attester = _envOr("CONTROL_ATTESTER", address(0));
+        c.stakeToken = _envOr("STAKE_TOKEN", c.settlementToken);
         // 100e6 is 100 units of a six-decimal stablecoin; any other stake token names its own minimum.
-        c.minStake = vm.envOr("MIN_STAKE", c.stakeToken == c.settlementToken ? uint256(100e6) : 0);
-        c.ratingWindow = vm.envOr("RATING_WINDOW", uint256(0));
-        c.resolverWindow = vm.envOr("RESOLVER_WINDOW", uint256(0));
-        c.owner = vm.envOr("OWNER", address(0));
+        c.minStake = _envOr("MIN_STAKE", c.stakeToken == c.settlementToken ? uint256(100e6) : 0);
+        c.ratingWindow = _envOr("RATING_WINDOW", uint256(0));
+        c.resolverWindow = _envOr("RESOLVER_WINDOW", uint256(0));
+        c.owner = _envOr("OWNER", address(0));
         _operatorConfig(c);
     }
 
     function _operatorConfig(Config memory c) internal view virtual {
-        c.openOperators = vm.envOr("OPEN_OPERATORS", false);
-        c.operatorSlashBps = vm.envOr("OPERATOR_SLASH_BPS", uint256(1_000));
-        c.operatorMaxOpenClaims = vm.envOr("OPERATOR_MAX_OPEN_CLAIMS", uint256(4));
-        c.sapperCheckers = vm.envOr("SAPPER_CHECKERS", ",", new address[](0));
+        c.openOperators = _envOr("OPEN_OPERATORS", false);
+        c.operatorSlashBps = _envOr("OPERATOR_SLASH_BPS", uint256(1_000));
+        c.operatorMaxOpenClaims = _envOr("OPERATOR_MAX_OPEN_CLAIMS", uint256(4));
+        c.sapperCheckers = _envOr("SAPPER_CHECKERS", new address[](0));
     }
 
     /// @dev Runs before anything is sent, so the narrowing casts in `deploy` cannot turn an oversized
