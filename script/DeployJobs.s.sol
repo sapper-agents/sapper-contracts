@@ -11,7 +11,7 @@ import {Settings} from "./Settings.sol";
 /// (which receives every completed job's budget) default to the keeper and the treasury in
 /// deployments/<name>.json and are required without that file.
 /// Optional env: PAYMENT_TOKEN (required except on Elysium, where it defaults to bridged USDC),
-/// HOME_CHAIN_ID (when set, the script refuses to run on any other chain), DEPLOYMENT_NAME (the suite's
+/// HOME_CHAIN_ID (the only chain the script runs on, default Elysium), DEPLOYMENT_NAME (the suite's
 /// file name, default the chain id), DEPLOYMENTS_DIR (in place of deployments/). startBlock is the RPC
 /// height when the script ran, at or before the deploy block; on Arbitrum Orbit chains block.number inside
 /// the EVM is the parent chain's.
@@ -25,7 +25,7 @@ contract DeployJobs is Settings {
     error ProviderIsTreasury();
 
     function run() external returns (SapperJobs jobs) {
-        uint256 home = _envOr("HOME_CHAIN_ID", block.chainid);
+        uint256 home = _envOr("HOME_CHAIN_ID", ELYSIUM);
         if (home != block.chainid) revert WrongChain(home, block.chainid);
         address token = _envOr("PAYMENT_TOKEN", block.chainid == ELYSIUM ? ELYSIUM_USDC : address(0));
         if (token == address(0)) revert NoPaymentToken(block.chainid);

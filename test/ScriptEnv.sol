@@ -6,6 +6,7 @@ import {Settings} from "../script/Settings.sol";
 import {Deploy} from "../script/Deploy.s.sol";
 import {DeployBoost} from "../script/DeployBoost.s.sol";
 import {DeployFixBond} from "../script/DeployFixBond.s.sol";
+import {DeployJobs} from "../script/DeployJobs.s.sol";
 import {DeploySafe} from "../script/DeploySafe.s.sol";
 
 /// Forge shares one environment between tests running side by side, so a script made with a prefix reads every
@@ -39,6 +40,14 @@ contract PrefixedBoost is DeployBoost, Prefixed {
 }
 
 contract PrefixedFixBond is DeployFixBond, Prefixed {
+    constructor(string memory prefix) Prefixed(prefix) {}
+
+    function _var(string memory setting) internal view override(Settings, Prefixed) returns (string memory) {
+        return super._var(setting);
+    }
+}
+
+contract PrefixedJobs is DeployJobs, Prefixed {
     constructor(string memory prefix) Prefixed(prefix) {}
 
     function _var(string memory setting) internal view override(Settings, Prefixed) returns (string memory) {
