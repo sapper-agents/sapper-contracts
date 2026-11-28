@@ -235,4 +235,19 @@ contract DeployConfigTest is ScriptEnv {
             assertTrue(SapperCheckerNet(d.checkerNet).sapperRun(c.sapperCheckers[i]));
         }
     }
+
+    /// A mistyped address used to deploy a pot on an account without code, or a registry nobody can register on.
+    function test_aTokenOrRegistryWithoutCodeIsNamed() public {
+        Deploy.Config memory c = _base();
+        c.settlementToken = makeAddr("not a token");
+        ConfiguredDeploy script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.NotAContract.selector, "SETTLEMENT_TOKEN", c.settlementToken));
+        script.deploy("params-test");
+
+        c = _base();
+        c.identity = makeAddr("not a registry");
+        script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.NotAContract.selector, "IDENTITY_REGISTRY", c.identity));
+        script.deploy("params-test");
+    }
 }

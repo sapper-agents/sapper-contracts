@@ -78,6 +78,7 @@ contract Deploy is Settings {
     error ZeroSetting(string setting);
     error OutOfRange(string setting, uint256 value, uint256 max);
     error BelowMinimum(string setting, uint256 value, uint256 min);
+    error NotAContract(string setting, address account);
     error MinStakeRequired();
     error EmptyStakeToken(address token);
     error ZeroSapperChecker();
@@ -174,6 +175,8 @@ contract Deploy is Settings {
     /// @dev Runs before anything is sent. Each numeric setting is held to the bounds its setter applies, so a
     /// value out of range names its setting, and the narrowing casts in `deploy` never truncate one.
     function _check(Config memory c) internal view {
+        _hasCode("SETTLEMENT_TOKEN", c.settlementToken);
+        if (c.identity != address(0)) _hasCode("IDENTITY_REGISTRY", c.identity);
         // The gate prices claim bonds from the stake token's supply, so a token without one bonds nothing.
         if (c.stakeToken.code.length == 0 || IERC20(c.stakeToken).totalSupply() == 0) {
             revert EmptyStakeToken(c.stakeToken);
@@ -195,6 +198,10 @@ contract Deploy is Settings {
                 if (ours[j] == ours[i]) revert DuplicateSapperChecker(ours[i]);
             }
         }
+    }
+
+    function _hasCode(string memory setting, address account) private view {
+        if (account.code.length == 0) revert NotAContract(setting, account);
     }
 
     function _nonZero(string memory setting, address value) private pure {
