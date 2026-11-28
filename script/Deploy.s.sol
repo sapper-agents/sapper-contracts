@@ -119,8 +119,7 @@ contract Deploy is Script {
         }
 
         if (c.owner != d.deployer) {
-            address[7] memory owned =
-                [d.scope, d.burnBuffer, d.pot, d.checkerNet, d.gate, d.receiptLog, d.operators];
+            address[7] memory owned = [d.scope, d.burnBuffer, d.pot, d.checkerNet, d.gate, d.receiptLog, d.operators];
             for (uint256 i; i < owned.length; ++i) {
                 Ownable2Step(owned[i]).transferOwnership(c.owner);
             }

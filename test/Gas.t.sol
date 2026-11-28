@@ -9,7 +9,9 @@ import {Ruling} from "../src/interfaces/ISapperCheckerNet.sol";
 /// `forge test --mc GasScenario --gas-report`.
 contract GasScenario is Fixture {
     function test_gas() public {
-        for (uint256 i = 3; i < 8; ++i) checkers.push(_stake(string.concat("checker", vm.toString(i)), CHECKER_STAKE));
+        for (uint256 i = 3; i < 8; ++i) {
+            checkers.push(_stake(string.concat("checker", vm.toString(i)), CHECKER_STAKE));
+        }
         vm.prank(owner);
         gate.setBondTable(ISapperBountyPot.Table(500e6, 200e6, 50e6, 0));
         _fund(client, 20_000e6);

@@ -254,7 +254,10 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         uint256 supply = bondToken.totalSupply();
         _setBondTable(
             ISapperBountyPot.Table(
-                SafeCast.toUint128(supply * 5 / 10_000), SafeCast.toUint128(supply * 2 / 10_000), SafeCast.toUint128(supply * 5 / 100_000), 0
+                SafeCast.toUint128(supply * 5 / 10_000),
+                SafeCast.toUint128(supply * 2 / 10_000),
+                SafeCast.toUint128(supply * 5 / 100_000),
+                0
             )
         );
         keeper = keeper_;
@@ -425,9 +428,7 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
     /// known issue when `duplicateOf` is set. Staked checkers who neither replayed the finding nor
     /// work on it vote on the claim. With fewer than three eligible, the resolver decides instead.
     /// @param evidenceHash Commits to what the client submitted in support of the claim.
-    function dispute(bytes32 findingId, Severity proposedSeverity, bytes32 duplicateOf, bytes32 evidenceHash)
-        external
-    {
+    function dispute(bytes32 findingId, Severity proposedSeverity, bytes32 duplicateOf, bytes32 evidenceHash) external {
         Finding storage f = _expect(findingId, Status.Review);
         if (msg.sender != f.client) revert NotClient();
         if (block.timestamp >= f.reviewEndsAt) revert ReviewClosed(f.reviewEndsAt);
@@ -615,8 +616,7 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
     /// there is recorded as skipped so it can never block a payout. The hash commits to the
     /// settle block so nobody can occupy it in the registry ahead of time.
     function _postValidation(bytes32 findingId, Finding storage f) private {
-        bytes32 requestHash =
-            keccak256(abi.encode(block.chainid, address(this), findingId, f.resultHash, block.number));
+        bytes32 requestHash = keccak256(abi.encode(block.chainid, address(this), findingId, f.resultHash, block.number));
         string memory uri = bytes(validationBaseURI).length == 0
             ? ""
             : string.concat(validationBaseURI, Strings.toHexString(uint256(findingId), 32));

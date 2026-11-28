@@ -34,9 +34,8 @@ contract DeployFixBondTest is Fixture {
         bond.acceptOwnership();
         assertEq(bond.owner(), safe);
 
-        string memory json = vm.readFile(
-            string.concat(vm.projectRoot(), "/deployments/", vm.toString(block.chainid), ".fix-bond.json")
-        );
+        string memory json =
+            vm.readFile(string.concat(vm.projectRoot(), "/deployments/", vm.toString(block.chainid), ".fix-bond.json"));
         assertEq(vm.parseJsonAddress(json, ".SapperFixBond"), address(bond));
         assertEq(vm.parseJsonAddress(json, ".saprToken"), sapr);
         assertEq(vm.parseJsonAddress(json, ".pendingOwner"), safe);

@@ -379,8 +379,8 @@ contract SapperSettlementGateVoteTest is Fixture {
         assertEq(lockedAfter, price < lockedBefore ? price : lockedBefore);
 
         pot.settle(F);
-        uint256 credited = pot.earningsOf(breaker) + pot.earningsOf(fixer) + pot.earningsOf(treasury)
-            + pot.earningsOf(address(burn));
+        uint256 credited =
+            pot.earningsOf(breaker) + pot.earningsOf(fixer) + pot.earningsOf(treasury) + pot.earningsOf(address(burn));
         address[] memory paid = net.consensusCheckers(F);
         for (uint256 i; i < paid.length; ++i) {
             credited += pot.earningsOf(paid[i]);

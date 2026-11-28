@@ -108,9 +108,8 @@ contract OperatorsHandler is Test {
         }
         bool passed = outcome != 1;
         for (uint256 k; k < assigned.length; ++k) {
-            bytes32 commitment = net.commitmentOf(
-                id, assigned[k], passed, _result(outcome, k), keccak256(abi.encode(id, assigned[k]))
-            );
+            bytes32 commitment =
+                net.commitmentOf(id, assigned[k], passed, _result(outcome, k), keccak256(abi.encode(id, assigned[k])));
             vm.prank(assigned[k]);
             net.commit(id, commitment);
         }

@@ -22,5 +22,6 @@ jobs:
         with:
           version: v1.8.1
       - run: forge soldeer install
+      - run: forge fmt --check
       - run: forge build --sizes
       - run: forge test -vv

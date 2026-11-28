@@ -136,9 +136,8 @@ contract FixBondHandler is Test {
             if (!_covered(open[i], client, b)) continue;
             (ids[n], times[n]) = (open[i].id, open[i].disclosedAt);
             ++n;
-            uint256 bps = bond.forfeitBps(
-                block.timestamp - open[i].disclosedAt, bond.deadlineFor(b.deadline, open[i].severity)
-            );
+            uint256 bps =
+                bond.forfeitBps(block.timestamp - open[i].disclosedAt, bond.deadlineFor(b.deadline, open[i].severity));
             if (bps == 0) bps = 1_000;
             uint256 part = left * bps / 10_000;
             expected += part;

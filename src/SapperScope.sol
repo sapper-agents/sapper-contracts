@@ -29,8 +29,12 @@ contract SapperScope is ISapperScope, Ownable2Step, EIP712 {
         bytes32 invariantsRoot,
         address disclosureAddr
     );
-    event InvariantsUpdated(address indexed target, uint64 indexed chainId, address indexed client, bytes32 invariantsRoot);
-    event DisclosureUpdated(address indexed target, uint64 indexed chainId, address indexed client, address disclosureAddr);
+    event InvariantsUpdated(
+        address indexed target, uint64 indexed chainId, address indexed client, bytes32 invariantsRoot
+    );
+    event DisclosureUpdated(
+        address indexed target, uint64 indexed chainId, address indexed client, address disclosureAddr
+    );
     event OptedOut(address indexed target, uint64 indexed chainId, address indexed client);
     event ControlAttesterSet(address attester);
 
@@ -159,7 +163,9 @@ contract SapperScope is ISapperScope, Ownable2Step, EIP712 {
         if (block.timestamp > deadline) revert ProofExpired(deadline);
         bytes32 digest = _hashTypedDataV4(
             keccak256(
-                abi.encode(REMOTE_CONTROL_TYPEHASH, target, chainId, msg.sender, deadline, nonces[attester][msg.sender]++)
+                abi.encode(
+                    REMOTE_CONTROL_TYPEHASH, target, chainId, msg.sender, deadline, nonces[attester][msg.sender]++
+                )
             )
         );
         if (!SignatureChecker.isValidSignatureNow(attester, digest, sig)) revert BadSignature();

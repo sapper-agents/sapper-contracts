@@ -384,7 +384,11 @@ contract SapperSettlementInvariantTest is Fixture {
     }
 
     function invariant_bondsConserved() public view {
-        assertEq(gate.heldBonds() + gate.bondCredit(breaker) + handler.bondsWithdrawn() + gate.slashedBonds() + handler.bondsCollected(), handler.bonded());
+        assertEq(
+            gate.heldBonds() + gate.bondCredit(breaker) + handler.bondsWithdrawn() + gate.slashedBonds()
+                + handler.bondsCollected(),
+            handler.bonded()
+        );
         assertEq(usdg.balanceOf(address(gate)), gate.heldBonds() + gate.bondCredit(breaker) + gate.slashedBonds());
         uint256 held;
         uint256 n = handler.idCount();
@@ -421,7 +425,8 @@ contract SapperSettlementInvariantTest is Fixture {
             bool live = gate.status(id) == SapperSettlementGate.Status.Disputed;
             if (live) {
                 assertTrue(
-                    stage == SapperSettlementGate.DisputeStage.Voting || stage == SapperSettlementGate.DisputeStage.Fallback
+                    stage == SapperSettlementGate.DisputeStage.Voting
+                        || stage == SapperSettlementGate.DisputeStage.Fallback
                 );
             }
             SapperCheckerNet.VoteRound memory v = net.voteRound(id);

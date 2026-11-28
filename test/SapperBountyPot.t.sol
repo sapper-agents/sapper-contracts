@@ -519,7 +519,6 @@ contract SapperBountyPotTest is Test {
         pot.withdrawEarnings(1);
     }
 
-
     function test_adminConfig() public {
         vm.expectRevert(SapperBountyPot.GateAlreadySet.selector);
         pot.setGate(other);

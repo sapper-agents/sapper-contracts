@@ -138,9 +138,13 @@ contract SapperFixBondFuzzTest is Test {
         assertEq(sapr.balanceOf(treasury), 0);
     }
 
-    function testFuzz_exitChargeIsTheRuleMeasuredAtExit(uint128 amount, uint8 preset, uint8 sev, uint64 age, uint64 late)
-        public
-    {
+    function testFuzz_exitChargeIsTheRuleMeasuredAtExit(
+        uint128 amount,
+        uint8 preset,
+        uint8 sev,
+        uint64 age,
+        uint64 late
+    ) public {
         amount = uint128(bound(amount, 1, 1e27));
         uint32 critical = presets[preset % 3];
         Severity severity = Severity(bound(sev, 1, 3));
@@ -171,7 +175,9 @@ contract SapperFixBondFuzzTest is Test {
         assertEq(bond.totalBonded(), 0);
     }
 
-    function testFuzz_verifierIsBoundToTheGate(uint8 status, bool rated, uint64 reviewEndsAt, uint64 fixedAfter) public {
+    function testFuzz_verifierIsBoundToTheGate(uint8 status, bool rated, uint64 reviewEndsAt, uint64 fixedAfter)
+        public
+    {
         _bond(1e24, 24 hours);
         bytes32 id = keccak256("status");
         SapperSettlementGate.Status s = SapperSettlementGate.Status(bound(status, 0, 7));

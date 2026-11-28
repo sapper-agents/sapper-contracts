@@ -360,7 +360,8 @@ contract SapperCheckerNetVoteTest is Test {
             (Ruling ruling, Severity s) = (Ruling(r % 3), Severity((r >> 8) % 4));
             _commit(F, v[i], ruling, s);
             spoke[i] = (r >> 16) % 4 != 0;
-            uint8 o = ruling == Ruling.Duplicate ? 0 : ruling == Ruling.Keep || s >= rated ? uint8(rated) + 1 : uint8(s) + 1;
+            uint8 o =
+                ruling == Ruling.Duplicate ? 0 : ruling == Ruling.Keep || s >= rated ? uint8(rated) + 1 : uint8(s) + 1;
             options[i] = o < floor ? floor : o;
         }
         for (uint256 i; i < 5; ++i) {
@@ -385,10 +386,13 @@ contract SapperCheckerNetVoteTest is Test {
         assertGe(outcome, floor);
     }
 
-    function _checkSlashes(address[] memory v, uint8[5] memory options, bool[5] memory spoke, bool majority, uint8 outcome)
-        internal
-        view
-    {
+    function _checkSlashes(
+        address[] memory v,
+        uint8[5] memory options,
+        bool[5] memory spoke,
+        bool majority,
+        uint8 outcome
+    ) internal view {
         uint256 slashed;
         for (uint256 i; i < 5; ++i) {
             bool hit = !spoke[i] || (majority && options[i] != outcome);

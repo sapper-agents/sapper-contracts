@@ -198,6 +198,7 @@ contract MockSafe {
         return _threshold;
     }
 }
+
 /// Stands in for Arbitrum's ArbSys precompile at address(100): the chain's own block number and
 /// the hashes of its last 256 blocks, which `block.number` and `blockhash` do not give on Orbit.
 contract MockArbSys {

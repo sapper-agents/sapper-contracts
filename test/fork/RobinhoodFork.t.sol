@@ -55,8 +55,9 @@ contract RobinhoodForkTest is Test {
                 deadline
             )
         );
-        (uint8 v, bytes32 r, bytes32 s) =
-            vm.sign(CLIENT_KEY, keccak256(abi.encodePacked("\x19\x01", IERC20Permit(USDG).DOMAIN_SEPARATOR(), structHash)));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+            CLIENT_KEY, keccak256(abi.encodePacked("\x19\x01", IERC20Permit(USDG).DOMAIN_SEPARATOR(), structHash))
+        );
 
         vm.startPrank(client);
         pot.fundWithPermit(1_000e6, deadline, v, r, s);

@@ -158,7 +158,8 @@ contract SapperScopeTest is Test {
         address target = makeAddr("baseContract");
         uint64 remote = 8453;
         uint64 deadline = uint64(block.timestamp + 1 hours);
-        bytes memory proof = abi.encode(deadline, _sign(ATTESTER_KEY, _remoteDigest(target, remote, client, deadline, 0)));
+        bytes memory proof =
+            abi.encode(deadline, _sign(ATTESTER_KEY, _remoteDigest(target, remote, client, deadline, 0)));
         vm.startPrank(client);
         scope.optIn(target, remote, ROOT, disclosure, proof);
         scope.optOut(target, remote);
@@ -321,8 +322,7 @@ contract SapperScopeTest is Test {
 
     function _optInDigest(address target, address forClient, uint256 nonce) internal view returns (bytes32) {
         return MessageHashUtils.toTypedDataHash(
-            _domain(),
-            keccak256(abi.encode(scope.OPT_IN_TYPEHASH(), target, chain, ROOT, disclosure, forClient, nonce))
+            _domain(), keccak256(abi.encode(scope.OPT_IN_TYPEHASH(), target, chain, ROOT, disclosure, forClient, nonce))
         );
     }
 
@@ -332,7 +332,8 @@ contract SapperScopeTest is Test {
         returns (bytes32)
     {
         return MessageHashUtils.toTypedDataHash(
-            _domain(), keccak256(abi.encode(scope.REMOTE_CONTROL_TYPEHASH(), target, chainId, forClient, deadline, nonce))
+            _domain(),
+            keccak256(abi.encode(scope.REMOTE_CONTROL_TYPEHASH(), target, chainId, forClient, deadline, nonce))
         );
     }
 

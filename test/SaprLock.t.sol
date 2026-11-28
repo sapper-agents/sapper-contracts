@@ -47,7 +47,9 @@ contract SaprLockTest is Test {
         new SaprLock(IERC20(address(0)), team, 0, CLIFF, DURATION);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
         new SaprLock(IERC20(address(sapr)), address(0), 0, CLIFF, DURATION);
-        vm.expectRevert(abi.encodeWithSelector(VestingWalletCliff.InvalidCliffDuration.selector, DURATION + 1, DURATION));
+        vm.expectRevert(
+            abi.encodeWithSelector(VestingWalletCliff.InvalidCliffDuration.selector, DURATION + 1, DURATION)
+        );
         new SaprLock(IERC20(address(sapr)), team, 0, DURATION + 1, DURATION);
     }
 

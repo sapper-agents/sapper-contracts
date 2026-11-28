@@ -377,7 +377,8 @@ contract SapperSettlementGateBondTest is Fixture {
     }
 
     function _earned() internal view returns (uint256 total) {
-        total = pot.earningsOf(breaker) + pot.earningsOf(fixer) + pot.earningsOf(treasury) + pot.earningsOf(address(burn));
+        total =
+            pot.earningsOf(breaker) + pot.earningsOf(fixer) + pot.earningsOf(treasury) + pot.earningsOf(address(burn));
         for (uint256 i; i < checkers.length; ++i) {
             total += pot.earningsOf(checkers[i]);
         }

@@ -112,9 +112,7 @@ contract SapperFixBond is Ownable2Step, ReentrancyGuard {
         _;
     }
 
-    constructor(address token_, address gate_, address verifier_, address treasury_, address owner_)
-        Ownable(owner_)
-    {
+    constructor(address token_, address gate_, address verifier_, address treasury_, address owner_) Ownable(owner_) {
         if (token_ == address(0) || gate_ == address(0) || verifier_ == address(0) || treasury_ == address(0)) {
             revert ZeroAddress();
         }
