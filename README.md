@@ -385,7 +385,7 @@ Each has its own script, which reads the gate and treasury from `deployments/<na
 
 | Script | Required | Optional | Writes |
 |---|---|---|---|
-| `script/DeployBoost.s.sol` | `SAPR_TOKEN` | `GATE`, `BOOST_NOTICE` (7 days), `BOOST_EXIT_WINDOW` (3 days), `BOOST_MAX_OPEN` (120 days) | `deployments/<name>.boost.json` |
+| `script/DeployBoost.s.sol` | `SAPR_TOKEN` | `GATE`, `BOOST_NOTICE` (7 days), `BOOST_EXIT_WINDOW` (3 days), `BOOST_MAX_OPEN` (120 days, the gate's longest path from claim to settlement at its limits, and refused below it) | `deployments/<name>.boost.json` |
 | `script/DeployFixBond.s.sol` | `SAPR_TOKEN` | `GATE`, `VERIFIER` (the keeper), `TREASURY`, `OWNER` | `deployments/<name>.fix-bond.json` |
 | `script/DeployJobs.s.sol` | `PROVIDER`, `EVALUATOR`, `TREASURY` | `PAYMENT_TOKEN` (Elysium USDC on 99901), `HOME_CHAIN_ID` | `deployments/<name>.jobs.json` |
 

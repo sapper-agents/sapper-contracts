@@ -4,11 +4,29 @@ pragma solidity ^0.8.24;
 import {Fixture} from "./Fixture.sol";
 import {DeployBoost} from "../script/DeployBoost.s.sol";
 import {SapperBoost} from "../src/SapperBoost.sol";
+import {ISapperFindings} from "../src/interfaces/ISapperFindings.sol";
 import {MockSapr, MockFindings} from "./mocks/BoostMocks.sol";
 
 contract ShiftedGate {
     function finding(bytes32) external pure returns (uint256, uint256) {
         return (1, 2);
+    }
+}
+
+/// Answers the reads SapperBoost makes, through a real gate, and nothing about its limits.
+contract LimitlessGate {
+    ISapperFindings immutable gate;
+
+    constructor(ISapperFindings gate_) {
+        gate = gate_;
+    }
+
+    function finding(bytes32 findingId) external view returns (ISapperFindings.Finding memory) {
+        return gate.finding(findingId);
+    }
+
+    function scope() external view returns (address) {
+        return gate.scope();
     }
 }
 
@@ -56,5 +74,16 @@ contract DeployBoostTest is Fixture {
     function test_refusesATokenThatIsNot18Decimals() public {
         vm.expectRevert(abi.encodeWithSelector(DeployBoost.BadToken.selector, address(usdg)));
         script.deploy(address(usdg), address(gate), 7 days, 3 days, 120 days);
+    }
+
+    /// A checkpoint older than maxOpen can be released before the gate's longest path to settlement.
+    function test_refusesAMaxOpenShorterThanTheGatesLongestSettlement() public {
+        vm.expectRevert(abi.encodeWithSelector(DeployBoost.MaxOpenTooShort.selector, 119 days, 120 days));
+        script.deploy(address(sapr), address(gate), 7 days, 3 days, 119 days);
+
+        address limitless = address(new LimitlessGate(ISapperFindings(address(gate))));
+        vm.expectRevert(abi.encodeWithSelector(DeployBoost.MaxOpenTooShort.selector, 30 days, 120 days));
+        script.deploy(address(sapr), limitless, 7 days, 3 days, 30 days);
+        assertEq(script.deploy(address(sapr), limitless, 7 days, 3 days, 120 days).maxOpen(), 120 days);
     }
 }
