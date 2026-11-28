@@ -20,7 +20,7 @@ contract ConfiguredDeploy is Deploy, Prefixed {
         _c = c;
     }
 
-    function _config() internal view override returns (Config memory) {
+    function _config(address) internal view override returns (Config memory) {
         return _c;
     }
 

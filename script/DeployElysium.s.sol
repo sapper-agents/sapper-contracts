@@ -8,7 +8,7 @@ import {SafeTreasury} from "./SafeTreasury.sol";
 /// @notice Sapper's home deployment on Elysium (chain 99901): bounty pots in Elysium's USDC, Checkers
 /// staking $SAPR with a minimum of 0.1% of its supply, a fresh ERC-8004 identity registry (Elysium has
 /// none) and the treasury Safe, deployed first unless it already exists. The broadcasting account
-/// (Sapper's admin) stays owner, guardian and dispute resolver.
+/// (Sapper's admin) stays owner and is named guardian and dispute resolver.
 /// Required env: SAPR_TOKEN, TREASURY_SAFE_OWNERS, SAPPER_CHECKERS (the Checker addresses Sapper runs, at
 /// least three: a contract its owner has not opened draws only these). Optional env:
 /// TREASURY_SAFE_THRESHOLD (default 2), TREASURY_SAFE_SALT (default 0), KEEPER (default: the one in
@@ -25,7 +25,7 @@ contract DeployElysium is Deploy, SafeTreasury {
     error BadToken(address token);
     error TooFewCheckers(uint256 named);
 
-    function _config() internal view override returns (Config memory c) {
+    function _config(address admin) internal view override returns (Config memory c) {
         if (block.chainid != ELYSIUM) revert NotElysium(block.chainid);
         string memory today = vm.readFile(string.concat(vm.projectRoot(), "/deployments/4663.json"));
 
@@ -39,6 +39,8 @@ contract DeployElysium is Deploy, SafeTreasury {
         if (c.minStake == 0) revert BadToken(c.stakeToken);
 
         c.treasury = _predictSafe(_safeConfig());
+        c.guardian = admin;
+        c.resolver = admin;
         c.keeper = _envOr("KEEPER", vm.parseJsonAddress(today, ".keeper"));
         c.attester = _envOr("CONTROL_ATTESTER", address(0));
         c.ratingWindow = _envOr("RATING_WINDOW", uint256(0));

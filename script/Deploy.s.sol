@@ -66,6 +66,7 @@ contract Deploy is Settings {
         address[] sapperCheckers;
     }
 
+    error ZeroSetting(string setting);
     error OutOfRange(string setting, uint256 value, uint256 max);
     error MinStakeRequired();
     error EmptyStakeToken(address token);
@@ -78,7 +79,8 @@ contract Deploy is Settings {
 
     /// @param name Output file name under DEPLOYMENTS_DIR; empty means the chain id.
     function deploy(string memory name) public returns (Deployment memory d) {
-        Config memory c = _config();
+        d.deployer = _broadcaster();
+        Config memory c = _config(d.deployer);
         _check(c);
         // On Arbitrum Orbit chains the script sees the chain's own block number, which is what Scout
         // indexes by, while block.number inside contracts is the parent chain's. Taken before the first
@@ -86,11 +88,8 @@ contract Deploy is Settings {
         uint256 startBlock = block.number;
 
         vm.startBroadcast();
-        (, d.deployer,) = vm.readCallers();
         c = _prepare(c);
         if (c.owner == address(0)) c.owner = d.deployer;
-        if (c.guardian == address(0)) c.guardian = d.deployer;
-        if (c.resolver == address(0)) c.resolver = d.deployer;
         if (c.identity == address(0)) (c.identity, d.identityImplementation) = _deployIdentity(c.owner);
         d.identity = c.identity;
         d.scope = address(new SapperScope(d.deployer, c.attester));
@@ -129,7 +128,15 @@ contract Deploy is Settings {
         _write(c, d, startBlock, bytes(name).length == 0 ? vm.toString(block.chainid) : name);
     }
 
-    function _config() internal view virtual returns (Config memory c) {
+    /// @dev The account that will send the deploy, read from a broadcast that sends nothing.
+    function _broadcaster() private returns (address account) {
+        vm.startBroadcast();
+        (, account,) = vm.readCallers();
+        vm.stopBroadcast();
+    }
+
+    /// @dev The argument is the account that will send the deploy, for scripts whose roles default to it.
+    function _config(address) internal view virtual returns (Config memory c) {
         c.settlementToken = _envAddress("SETTLEMENT_TOKEN");
         c.treasury = _envAddress("TREASURY");
         c.keeper = _envAddress("KEEPER");
@@ -161,6 +168,8 @@ contract Deploy is Settings {
             revert EmptyStakeToken(c.stakeToken);
         }
         if (c.minStake == 0) revert MinStakeRequired();
+        _nonZero("GUARDIAN", c.guardian);
+        _nonZero("RESOLVER", c.resolver);
         _inRange("RATING_WINDOW", c.ratingWindow, type(uint64).max);
         _inRange("RESOLVER_WINDOW", c.resolverWindow, type(uint64).max);
         _inRange("OPERATOR_SLASH_BPS", c.operatorSlashBps, type(uint16).max);
@@ -173,6 +182,10 @@ contract Deploy is Settings {
                 if (ours[j] == ours[i]) revert DuplicateSapperChecker(ours[i]);
             }
         }
+    }
+
+    function _nonZero(string memory setting, address value) private pure {
+        if (value == address(0)) revert ZeroSetting(setting);
     }
 
     function _inRange(string memory setting, uint256 value, uint256 max) private pure {

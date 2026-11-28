@@ -6,12 +6,14 @@ import {Script} from "forge-std/Script.sol";
 /// @notice How the deploy scripts read their settings. An optional setting that is unset takes its default; one that
 /// is set has to parse as its type, so a typo stops the deploy. `vm.envOr` would return the default instead.
 abstract contract Settings is Script {
+    error MissingSetting(string setting);
+
     function _envAddress(string memory setting) internal view returns (address) {
-        return vm.envAddress(_var(setting));
+        return vm.envAddress(_required(setting));
     }
 
     function _envAddresses(string memory setting) internal view returns (address[] memory) {
-        return vm.envAddress(_var(setting), ",");
+        return vm.envAddress(_required(setting), ",");
     }
 
     function _envOr(string memory setting, address byDefault) internal view returns (address) {
@@ -49,6 +51,11 @@ abstract contract Settings is Script {
     /// @dev `<deployments>/<DEPLOYMENT_NAME, or the chain id><suffix>`.
     function _deploymentFile(string memory suffix) internal view returns (string memory) {
         return string.concat(_deployments(), "/", _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid)), suffix);
+    }
+
+    function _required(string memory setting) private view returns (string memory name) {
+        name = _var(setting);
+        if (!vm.envExists(name)) revert MissingSetting(setting);
     }
 
     /// @dev The variable a setting is read from. Forge shares one environment between tests running side by side,

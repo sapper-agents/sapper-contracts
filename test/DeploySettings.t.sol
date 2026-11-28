@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Settings} from "../script/Settings.sol";
 import {Deploy} from "../script/Deploy.s.sol";
 import {ScriptEnv, PrefixedDeploy} from "./ScriptEnv.sol";
 import {MockUSDG, MockIdentity} from "./mocks/Mocks.sol";
@@ -21,12 +22,22 @@ contract DeploySettingsTest is ScriptEnv {
 
     /// A script whose required settings are all set, under a prefix of the test's own.
     function _script(string memory test) internal returns (PrefixedDeploy script, string memory prefix) {
+        return _scriptWithout(test, "");
+    }
+
+    function _scriptWithout(string memory test, string memory unset)
+        internal
+        returns (PrefixedDeploy script, string memory prefix)
+    {
         prefix = _isolated(string.concat("deploy-settings/", test));
-        _setEnv(prefix, "SETTLEMENT_TOKEN", vm.toString(address(usdg)));
-        _setEnv(prefix, "TREASURY", vm.toString(makeAddr("treasury")));
-        _setEnv(prefix, "KEEPER", vm.toString(makeAddr("keeper")));
-        _setEnv(prefix, "GUARDIAN", vm.toString(makeAddr("guardian")));
-        _setEnv(prefix, "RESOLVER", vm.toString(makeAddr("resolver")));
+        string[5] memory required = ["SETTLEMENT_TOKEN", "TREASURY", "KEEPER", "GUARDIAN", "RESOLVER"];
+        address[5] memory values =
+            [address(usdg), makeAddr("treasury"), makeAddr("keeper"), makeAddr("guardian"), makeAddr("resolver")];
+        for (uint256 i; i < required.length; ++i) {
+            if (keccak256(bytes(required[i])) != keccak256(bytes(unset))) {
+                _setEnv(prefix, required[i], vm.toString(values[i]));
+            }
+        }
         _setEnv(prefix, "IDENTITY_REGISTRY", vm.toString(identity));
         script = new PrefixedDeploy(prefix);
     }
@@ -65,5 +76,28 @@ contract DeploySettingsTest is ScriptEnv {
         (PrefixedDeploy script, string memory p) = _script("rating-window");
         _setEnv(p, "RATING_WINDOW", "3d");
         _refuses(script, string.concat("$", p, "RATING_WINDOW"));
+    }
+
+    function test_aDeployWithoutAGuardianOrResolverStops() public {
+        (PrefixedDeploy script,) = _scriptWithout("no-guardian", "GUARDIAN");
+        vm.expectRevert(abi.encodeWithSelector(Settings.MissingSetting.selector, "GUARDIAN"));
+        script.run();
+
+        (script,) = _scriptWithout("no-resolver", "RESOLVER");
+        vm.expectRevert(abi.encodeWithSelector(Settings.MissingSetting.selector, "RESOLVER"));
+        script.run();
+    }
+
+    /// Either one used to fall back to the deploying account.
+    function test_aZeroGuardianOrResolverStopsTheDeploy() public {
+        (PrefixedDeploy script, string memory p) = _script("zero-guardian");
+        _setEnv(p, "GUARDIAN", vm.toString(address(0)));
+        vm.expectRevert(abi.encodeWithSelector(Deploy.ZeroSetting.selector, "GUARDIAN"));
+        script.run();
+
+        (script, p) = _script("zero-resolver");
+        _setEnv(p, "RESOLVER", vm.toString(address(0)));
+        vm.expectRevert(abi.encodeWithSelector(Deploy.ZeroSetting.selector, "RESOLVER"));
+        script.run();
     }
 }
