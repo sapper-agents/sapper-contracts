@@ -296,8 +296,8 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         _returnBond(findingId, b);
     }
 
-    /// @notice Returns a held bond whose lock the pot refunded at expiry, for the rare refund that
-    /// could not reach this gate. Anyone may call it.
+    /// @notice Returns a held bond whose lock the pot refunded at expiry without reaching this gate.
+    /// Anyone may call it.
     function releaseBond(bytes32 findingId) external {
         Bond storage b = _bonds[findingId][_findings[findingId].breakerOperator];
         if (b.status != BondStatus.Held) revert BondNotPosted(findingId);

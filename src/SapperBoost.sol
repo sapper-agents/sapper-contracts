@@ -97,9 +97,8 @@ contract SapperBoost is ReentrancyGuard {
     /// keeps counting, so nobody can hold a standing right to leave at once. A hold does not
     /// stretch it: a booster whose window passes while a finding is open asks again.
     uint256 public immutable exitWindow;
-    /// @notice Seconds after which a checkpoint the gate never settled can be released by anyone,
-    /// and after twice which any checkpoint can. Set it no shorter than the gate's longest
-    /// claim-to-settlement path.
+    /// @notice Seconds after which anyone can release a checkpoint the gate never settled, and after
+    /// twice that, any checkpoint. Set it no shorter than the gate's longest claim-to-settlement path.
     uint256 public immutable maxOpen;
 
     uint256 public totalBoosted;
