@@ -108,6 +108,9 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
     /// @notice Gas a settlement must hold when it posts a validation. An agent's first request measured
     /// 198,110, cold, with the reference identity registry and a 100-byte URI; this forwards 1.5 times that.
     uint256 public constant VALIDATION_GAS_FLOOR = 320_000;
+    /// @notice Gas a claim must hold when it checkpoints the boost. A checkpoint measured 256,050 with 50
+    /// rounds held, fully cold, at 2,465 a round; this forwards about 285,000 under the 63/64 rule.
+    uint256 public constant BOOST_GAS_FLOOR = 300_000;
 
     ISapperScope public immutable scope;
     ISapperBountyPot public immutable pot;
@@ -354,8 +357,10 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         pot.lockForFinding(findingId, e.client, expiry);
         if (claimed != Severity.Critical) pot.adjustLock(findingId, claimed, expiry);
         emit FindingClaimed(findingId, target, e.client, chainId, forkBlock, bundleHash, breakerOperator, agentId);
-        // The boost follows the claim but can never stop one.
+        // The boost follows the claim but can never stop one. A starved checkpoint would be skipped,
+        // so a claim too short of gas for it reverts.
         if (boost != address(0)) {
+            if (gasleft() < BOOST_GAS_FLOOR) revert NotEnoughGas(BOOST_GAS_FLOOR);
             try IBoostCheckpoint(boost).checkpoint(findingId) {} catch {}
         }
     }
