@@ -165,8 +165,9 @@ The registry's token balance always equals `totalStaked + slashed`.
 - **Pay.** Once the gate settles the finding, `pay` takes a fraction of each held round by severity: Critical all of it, High a quarter, Medium a twentieth, Low nothing. A tenth of that goes equally to the confirming Checkers and the rest to the workers by their shares. A share whose payee is the contract's own client, or its owner or admin, stays with the boosters.
 - **Release.** A finding the gate rejected or expired frees its rounds. A checkpoint older than `maxOpen` that never settled can be released by anyone, and one older than twice `maxOpen` without asking the gate, so nothing the gate does or fails to do keeps boosters locked for good.
 - **Leave.** `requestUnboost` starts a notice (7 days by default), after which the booster has an exit window (3 days by default) to withdraw. An unused request lapses and the boost keeps counting.
+- **Native distributions.** A token that pays native currency to its holders pays it to this contract for the boosted tokens. `claimTokenRewards`, which anyone may call and which boosts, withdrawals and payouts call first, collects it, together with any native currency sent here directly, and assigns it to boosters in proportion to their boost. `collectRewards(target, chainId)` passes a booster its share.
 
-There is no owner and no setter. Tokens leave only through `withdraw` and `collect`, and the token balance always covers everything boosted and owed.
+There is no owner and no setter. Boosted tokens leave only through `withdraw` and `collect`, native currency only through `collectRewards`, and the token balance always covers everything boosted and owed.
 
 ## Fix bonds
 
@@ -176,7 +177,9 @@ There is no owner and no setter. Tokens leave only through `withdraw` and `colle
 - **Fix.** The verifier records each fix once a replay has proven it. A fix inside the deadline moves nothing. A late fix forfeits 10% of the bond, plus 10% for each further deadline that elapsed, to at most 50%, sent to the treasury.
 - **Exit.** `requestExit` starts a 14-day notice that cannot be shortened or cancelled. Findings disclosed in its first 7 days are still covered. When the notice ends, each covered finding without a recorded fix counts as a miss. If the verifier has not settled a matured exit within 3 days, the client can take the whole bond back alone.
 
-The owner can set the verifier and the treasury and nothing else. The verifier can only cite findings the settlement gate has on record for the bonded client.
+The owner can replace the verifier at any time and set the treasury. The owner also receives what `claimTokenRewards` collects, and anyone may call it: the distributions the token pays this contract for the bonded tokens, and any native balance the contract holds. The bonded tokens themselves stay where they are.
+
+The verifier can only cite findings the settlement gate has on record for the bonded client, each once, and only after their severity is final. It supplies each finding's `disclosedAt` and `fixedAt` itself. The contract checks them only against `since <= disclosedAt <= fixedAt <= now`, and against the exit's cover window, so within those bounds the verifier decides each forfeit: up to 50% of the remaining bond per cited finding, sent to the treasury. At a matured exit it also names the covered findings still open, and each one forfeits at least 10%.
 
 ## Guarantees
 
@@ -232,7 +235,7 @@ Can:
 - flag the Checkers Sapper runs, which are the only ones drawn for a contract its client has not opened;
 - set the control attester on the scope;
 - collect and release the burn buffer's tokens;
-- set the fix bond's verifier and treasury.
+- set the fix bond's verifier and treasury, and receive what the fix bond's `claimTokenRewards` collects.
 
 Cannot:
 - move or lock a client's balance;
