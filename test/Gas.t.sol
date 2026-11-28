@@ -5,7 +5,8 @@ import {Fixture} from "./Fixture.sol";
 import {ISapperBountyPot, Severity} from "../src/interfaces/ISapperBountyPot.sol";
 import {Ruling} from "../src/interfaces/ISapperCheckerNet.sol";
 
-/// The flows behind the gas table in docs/feature/dispute-vote.md: `forge test --mc GasScenario --gas-report`.
+/// A settled finding and a disputed one that a Checker vote lowers, for a gas report:
+/// `forge test --mc GasScenario --gas-report`.
 contract GasScenario is Fixture {
     function test_gas() public {
         for (uint256 i = 3; i < 8; ++i) checkers.push(_stake(string.concat("checker", vm.toString(i)), CHECKER_STAKE));
