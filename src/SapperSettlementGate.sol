@@ -105,6 +105,9 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
     uint64 public constant MAX_REVIEW_WINDOW = 30 days;
     uint64 public constant MAX_SETTLE_GRACE = 60 days;
     uint64 public constant MAX_RESOLVER_WINDOW = 14 days;
+    /// @notice Gas a settlement must hold when it posts a validation. An agent's first request measured
+    /// 198,110, cold, with the reference identity registry and a 100-byte URI; this forwards 1.5 times that.
+    uint256 public constant VALIDATION_GAS_FLOOR = 320_000;
 
     ISapperScope public immutable scope;
     ISapperBountyPot public immutable pot;
@@ -214,6 +217,7 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
     error BondNotPosted(bytes32 findingId);
     error BondNotRefunded(bytes32 findingId);
     error InsufficientBondCredit(uint256 credit, uint256 requested);
+    error NotEnoughGas(uint256 floor);
 
     modifier onlyKeeper() {
         if (msg.sender != keeper) revert NotKeeper();
@@ -611,6 +615,9 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         string memory uri = bytes(validationBaseURI).length == 0
             ? ""
             : string.concat(validationBaseURI, Strings.toHexString(uint256(findingId), 32));
+        // A request starved of gas would be skipped for good, so a short call reverts and its
+        // caller, or a gas estimate, has to supply what the post needs.
+        if (gasleft() < VALIDATION_GAS_FLOOR) revert NotEnoughGas(VALIDATION_GAS_FLOOR);
         try validation.validationRequest(address(this), f.agentId, uri, requestHash) {}
         catch {
             emit ValidationSkipped(findingId, f.agentId);
