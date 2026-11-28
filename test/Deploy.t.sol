@@ -123,6 +123,19 @@ contract DeployTest is Test {
         assertEq(vm.parseJsonBool(json, ".operatorsOpen"), true);
         assertEq(vm.parseJsonUint(json, ".operatorSlashBps"), 2_000);
         assertEq(vm.parseJsonAddressArray(json, ".sapperCheckers").length, 2);
+
+        // Read from the environment, an oversized setting stops the deploy rather than being truncated.
+        Deploy script = new Deploy();
+        vm.setEnv("OPERATOR_SLASH_BPS", "70000");
+        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "OPERATOR_SLASH_BPS", 70_000, 65_535));
+        script.run();
+        vm.setEnv("OPERATOR_SLASH_BPS", "2000");
+        vm.setEnv("RATING_WINDOW", "18446744073709551617");
+        vm.expectRevert(
+            abi.encodeWithSelector(Deploy.OutOfRange.selector, "RATING_WINDOW", 2 ** 64 + 1, type(uint64).max)
+        );
+        script.run();
+        vm.setEnv("RATING_WINDOW", vm.toString(uint256(2 days)));
     }
 
     function json0() private view returns (string memory) {

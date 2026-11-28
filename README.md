@@ -356,7 +356,7 @@ forge script script/Deploy.s.sol --rpc-url <rpc url> --broadcast <signer flags>
 | `OWNER` | no | deployer | Receives a two-step ownership offer for the seven owned contracts, and ownership of an identity registry the deploy creates. |
 | `DEPLOYMENT_NAME` | no | chain id | Output file name under `deployments/`. |
 
-The claim bond tiers default to shares of the stake token's supply at deploy, and the deployment JSON records them with the bond token, `resolverWindow`, the registry's address and settings, and whether operators are open.
+A numeric setting past its contract's limit stops the deploy before anything is sent, and one too large for its field names the variable in `OutOfRange`. The claim bond tiers default to shares of the stake token's supply at deploy, and the deployment JSON records them with the bond token, `resolverWindow`, the registry's address and settings, and whether operators are open.
 
 On Robinhood Chain, USDG is `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` and the ERC-8004 identity registry is `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
 

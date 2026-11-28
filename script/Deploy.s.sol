@@ -56,14 +56,16 @@ contract Deploy is Script {
         address attester;
         address stakeToken;
         uint256 minStake;
-        uint64 ratingWindow;
-        uint64 resolverWindow;
+        uint256 ratingWindow;
+        uint256 resolverWindow;
         address owner;
         bool openOperators;
         uint256 operatorSlashBps;
         uint256 operatorMaxOpenClaims;
         address[] sapperCheckers;
     }
+
+    error OutOfRange(string setting, uint256 value, uint256 max);
 
     function run() external returns (Deployment memory) {
         return deploy(vm.envOr("DEPLOYMENT_NAME", string("")));
@@ -72,6 +74,7 @@ contract Deploy is Script {
     /// @param name Output file name under deployments/; empty means the chain id.
     function deploy(string memory name) public returns (Deployment memory d) {
         Config memory c = _config();
+        _check(c);
         // On Arbitrum Orbit chains the script sees the chain's own block number, which is what Scout
         // indexes by, while block.number inside contracts is the parent chain's. Taken before the first
         // transaction, it is a safe start block.
@@ -99,8 +102,8 @@ contract Deploy is Script {
         d.operators = address(new SapperOperators(d.gate, d.deployer));
         SapperBountyPot(d.pot).setGate(d.gate);
         SapperCheckerNet(d.checkerNet).setGate(d.gate);
-        if (c.ratingWindow != 0) SapperSettlementGate(d.gate).setRatingWindow(c.ratingWindow);
-        if (c.resolverWindow != 0) SapperSettlementGate(d.gate).setResolverWindow(c.resolverWindow);
+        if (c.ratingWindow != 0) SapperSettlementGate(d.gate).setRatingWindow(uint64(c.ratingWindow));
+        if (c.resolverWindow != 0) SapperSettlementGate(d.gate).setResolverWindow(uint64(c.resolverWindow));
         if (c.operatorSlashBps != 1_000) SapperOperators(d.operators).setSlashBps(uint16(c.operatorSlashBps));
         if (c.operatorMaxOpenClaims != 4) {
             SapperOperators(d.operators).setMaxOpenClaims(uint32(c.operatorMaxOpenClaims));
@@ -132,8 +135,8 @@ contract Deploy is Script {
         c.attester = vm.envOr("CONTROL_ATTESTER", address(0));
         c.stakeToken = vm.envOr("STAKE_TOKEN", c.settlementToken);
         c.minStake = vm.envOr("MIN_STAKE", uint256(100e6));
-        c.ratingWindow = uint64(vm.envOr("RATING_WINDOW", uint256(0)));
-        c.resolverWindow = uint64(vm.envOr("RESOLVER_WINDOW", uint256(0)));
+        c.ratingWindow = vm.envOr("RATING_WINDOW", uint256(0));
+        c.resolverWindow = vm.envOr("RESOLVER_WINDOW", uint256(0));
         c.owner = vm.envOr("OWNER", address(0));
         _operatorConfig(c);
     }
@@ -143,6 +146,19 @@ contract Deploy is Script {
         c.operatorSlashBps = vm.envOr("OPERATOR_SLASH_BPS", uint256(1_000));
         c.operatorMaxOpenClaims = vm.envOr("OPERATOR_MAX_OPEN_CLAIMS", uint256(4));
         c.sapperCheckers = vm.envOr("SAPPER_CHECKERS", ",", new address[](0));
+    }
+
+    /// @dev Runs before anything is sent, so the narrowing casts in `deploy` cannot turn an oversized
+    /// setting into a smaller one its contract accepts. The setters then apply their own limits.
+    function _check(Config memory c) internal pure {
+        _inRange("RATING_WINDOW", c.ratingWindow, type(uint64).max);
+        _inRange("RESOLVER_WINDOW", c.resolverWindow, type(uint64).max);
+        _inRange("OPERATOR_SLASH_BPS", c.operatorSlashBps, type(uint16).max);
+        _inRange("OPERATOR_MAX_OPEN_CLAIMS", c.operatorMaxOpenClaims, type(uint32).max);
+    }
+
+    function _inRange(string memory setting, uint256 value, uint256 max) private pure {
+        if (value > max) revert OutOfRange(setting, value, max);
     }
 
     /// @dev Runs inside the broadcast, before the suite, for settings that need transactions of their own.

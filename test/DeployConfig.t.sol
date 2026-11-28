@@ -7,6 +7,7 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/U
 import {IdentityRegistryUpgradeable} from "../vendor/erc-8004/IdentityRegistryUpgradeable.sol";
 import {Deploy} from "../script/Deploy.s.sol";
 import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
+import {SapperOperators} from "../src/SapperOperators.sol";
 import {MockUSDG} from "./mocks/Mocks.sol";
 
 /// The generic deploy with its settings handed in. Forge shares one environment between suites
@@ -67,5 +68,67 @@ contract DeployConfigTest is Test {
         Deploy.Deployment memory d = new ConfiguredDeploy(c).deploy("registry-deployer-test");
         assertEq(OwnableUpgradeable(d.identity).owner(), d.deployer);
         assertEq(SapperSettlementGate(d.gate).owner(), d.deployer);
+    }
+
+    /// Narrowing casts used to turn these into 4,464 bps and a one-second window that the contracts accept.
+    function test_anOversizedSettingStopsTheDeployInsteadOfBeingTruncated() public {
+        Deploy.Config memory c = _base();
+        c.operatorSlashBps = 70_000;
+        ConfiguredDeploy script = new ConfiguredDeploy(c);
+        vm.expectRevert(
+            abi.encodeWithSelector(Deploy.OutOfRange.selector, "OPERATOR_SLASH_BPS", 70_000, type(uint16).max)
+        );
+        script.deploy("params-test");
+
+        c = _base();
+        c.ratingWindow = uint256(type(uint64).max) + 2;
+        script = new ConfiguredDeploy(c);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Deploy.OutOfRange.selector, "RATING_WINDOW", uint256(type(uint64).max) + 2, type(uint64).max
+            )
+        );
+        script.deploy("params-test");
+
+        c = _base();
+        c.resolverWindow = uint256(type(uint64).max) + 1;
+        script = new ConfiguredDeploy(c);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Deploy.OutOfRange.selector, "RESOLVER_WINDOW", uint256(type(uint64).max) + 1, type(uint64).max
+            )
+        );
+        script.deploy("params-test");
+
+        c = _base();
+        c.operatorMaxOpenClaims = uint256(type(uint32).max) + 5;
+        script = new ConfiguredDeploy(c);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Deploy.OutOfRange.selector, "OPERATOR_MAX_OPEN_CLAIMS", uint256(type(uint32).max) + 5, type(uint32).max
+            )
+        );
+        script.deploy("params-test");
+    }
+
+    function test_aSettingPastItsContractsLimitStillStopsTheDeploy() public {
+        Deploy.Config memory c = _base();
+        c.operatorSlashBps = 5_001;
+        ConfiguredDeploy script = new ConfiguredDeploy(c);
+        vm.expectRevert(SapperOperators.BadConfig.selector);
+        script.deploy("params-test");
+    }
+
+    function test_settingsAtTheirLimitsDeployExactly() public {
+        Deploy.Config memory c = _base();
+        c.ratingWindow = 30 days;
+        c.resolverWindow = 14 days;
+        c.operatorSlashBps = 5_000;
+        c.operatorMaxOpenClaims = type(uint32).max;
+        Deploy.Deployment memory d = new ConfiguredDeploy(c).deploy("params-test");
+        assertEq(SapperSettlementGate(d.gate).ratingWindow(), 30 days);
+        assertEq(SapperSettlementGate(d.gate).resolverWindow(), 14 days);
+        assertEq(SapperOperators(d.operators).slashBps(), 5_000);
+        assertEq(SapperOperators(d.operators).maxOpenClaims(), type(uint32).max);
     }
 }
