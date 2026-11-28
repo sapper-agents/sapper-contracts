@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
 import {IdentityRegistryUpgradeable} from "../vendor/erc-8004/IdentityRegistryUpgradeable.sol";
+import {Settings} from "../script/Settings.sol";
 import {Deploy} from "../script/Deploy.s.sol";
 import {DeployElysium} from "../script/DeployElysium.s.sol";
 import {SapperScope} from "../src/SapperScope.sol";
@@ -15,14 +15,18 @@ import {SapperValidationRegistry} from "../src/SapperValidationRegistry.sol";
 import {SapperReceiptLog} from "../src/SapperReceiptLog.sol";
 import {Severity} from "../src/interfaces/ISapperBountyPot.sol";
 import {MockSapr, OwnedTarget} from "./mocks/Mocks.sol";
+import {ScriptEnv, Prefixed} from "./ScriptEnv.sol";
 
-/// The Elysium script with its optional settings handed in. Forge shares one environment between suites
-/// running side by side, and Deploy.t.sol sets the operator settings and both windows for its own deploy.
-contract ElysiumScript is DeployElysium {
+/// The Elysium script with its optional settings handed in.
+contract ElysiumScript is DeployElysium, Prefixed {
     address[] private _checkers;
 
-    constructor(address[] memory checkers) {
+    constructor(address[] memory checkers, string memory prefix) Prefixed(prefix) {
         _checkers = checkers;
+    }
+
+    function _var(string memory setting) internal view override(Settings, Prefixed) returns (string memory) {
+        return super._var(setting);
     }
 
     function _operatorConfig(Config memory c) internal view override {
@@ -37,9 +41,8 @@ contract ElysiumScript is DeployElysium {
 /// The Elysium deploy script's suite run end to end: opt-in, both funding paths in USDC, three Sapper-run
 /// Checkers staked in $SAPR, claim, draw in a later block, replay, rating, settlement split, receipt anchor
 /// and the validation record.
-abstract contract ElysiumFlow is Test {
+abstract contract ElysiumFlow is ScriptEnv {
     address constant USDC = 0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65;
-    // A fixed address, so tests running side by side read the same SAPR_TOKEN.
     address constant SAPR = address(uint160(uint256(keccak256("sapper.test.sapr"))));
     uint256 constant CLIENT_KEY = 0xC11E;
     uint256 constant POT = 25_000e6;
@@ -52,16 +55,21 @@ abstract contract ElysiumFlow is Test {
     address disclosure = makeAddr("disclosure");
 
     Deploy.Deployment d;
+    string prefix;
 
-    function _deployElysium(string memory name) internal {
-        deployCodeTo("Mocks.sol:MockSapr", SAPR);
-        vm.setEnv("SAPR_TOKEN", vm.toString(SAPR));
-        vm.setEnv(
+    /// Deploys the suite, writing its file to out/test-deployments/<dir>. $SAPR is placed once, so a second
+    /// deploy in the same test sees the same supply.
+    function _deployElysium(string memory dir, string memory name) internal {
+        if (SAPR.code.length == 0) deployCodeTo("Mocks.sol:MockSapr", SAPR);
+        prefix = _isolated(dir);
+        _setEnv(prefix, "SAPR_TOKEN", vm.toString(SAPR));
+        _setEnv(
+            prefix,
             "TREASURY_SAFE_OWNERS",
             string.concat(vm.toString(safeOwners[0]), ",", vm.toString(safeOwners[1]), ",", vm.toString(safeOwners[2]))
         );
-        vm.setEnv("KEEPER", vm.toString(keeper));
-        d = new ElysiumScript(_checkers()).deploy(name);
+        _setEnv(prefix, "KEEPER", vm.toString(keeper));
+        d = new ElysiumScript(_checkers(), prefix).deploy(name);
         treasury = SapperBountyPot(d.pot).treasury();
     }
 

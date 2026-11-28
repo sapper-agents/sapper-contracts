@@ -19,16 +19,16 @@ import {SapperOperators} from "../src/SapperOperators.sol";
 import {Severity} from "../src/interfaces/ISapperBountyPot.sol";
 import {Settings} from "./Settings.sol";
 
-/// @notice Deploys the full set and writes deployments/<DEPLOYMENT_NAME or chain id>.json.
+/// @notice Deploys the full set and writes <DEPLOYMENTS_DIR>/<DEPLOYMENT_NAME or chain id>.json.
 /// Required env: SETTLEMENT_TOKEN, TREASURY, KEEPER, GUARDIAN, RESOLVER.
 /// Optional env: IDENTITY_REGISTRY (an existing ERC-8004 identity registry; unset deploys the standard's
 /// reference registry behind its UUPS proxy), CONTROL_ATTESTER (0 disables remote opt-in), STAKE_TOKEN
 /// (defaults to SETTLEMENT_TOKEN), MIN_STAKE (atomic units; required when STAKE_TOKEN is another token,
 /// otherwise default 100e6), RATING_WINDOW (seconds, default 7 days, at most 30 days), RESOLVER_WINDOW
 /// (seconds, default 3 days, at most 14 days), OWNER (receives a two-step ownership offer), DEPLOYMENT_NAME,
-/// OPEN_OPERATORS (true lets registered operators claim from the start; otherwise the owner opens them later
-/// with gate.setOperators), OPERATOR_SLASH_BPS (default 1000, at most 5000), OPERATOR_MAX_OPEN_CLAIMS
-/// (default 4), SAPPER_CHECKERS (comma-separated checker addresses to flag as Sapper-run; a contract its
+/// DEPLOYMENTS_DIR (under the project root, default deployments), OPEN_OPERATORS (true lets registered
+/// operators claim from the start; otherwise the owner opens them later with gate.setOperators),
+/// OPERATOR_SLASH_BPS (default 1000, at most 5000), OPERATOR_MAX_OPEN_CLAIMS (default 4), SAPPER_CHECKERS (comma-separated checker addresses to flag as Sapper-run; a contract its
 /// client has not opened draws only these, so a deployment without them cannot open a round on a closed
 /// contract). The checker net is deployed before the gate, whose constructor sets the claim bonds from the
 /// stake token's supply: deploy once that supply exists.
@@ -76,7 +76,7 @@ contract Deploy is Settings {
         return deploy(_envOr("DEPLOYMENT_NAME", string("")));
     }
 
-    /// @param name Output file name under deployments/; empty means the chain id.
+    /// @param name Output file name under DEPLOYMENTS_DIR; empty means the chain id.
     function deploy(string memory name) public returns (Deployment memory d) {
         Config memory c = _config();
         _check(c);
@@ -233,7 +233,7 @@ contract Deploy is Settings {
         vm.serializeAddress(k, "SapperValidationRegistry", d.validation);
         vm.serializeAddress(k, "SapperSettlementGate", d.gate);
         string memory json = vm.serializeAddress(k, "SapperReceiptLog", d.receiptLog);
-        string memory dir = string.concat(vm.projectRoot(), "/deployments");
+        string memory dir = _deployments();
         vm.createDir(dir, true);
         vm.writeJson(json, string.concat(dir, "/", name, ".json"));
     }

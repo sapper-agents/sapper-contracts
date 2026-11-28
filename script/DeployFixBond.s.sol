@@ -11,7 +11,7 @@ import {Settings} from "./Settings.sol";
 /// Required env: SAPR_TOKEN. GATE, VERIFIER and TREASURY default to the settlement gate, keeper and
 /// treasury in deployments/<name>.json. Optional env: OWNER (receives a two-step ownership offer;
 /// the broadcasting account owns the bond until it accepts), DEPLOYMENT_NAME (the suite's file name,
-/// default the chain id).
+/// default the chain id), DEPLOYMENTS_DIR (in place of deployments/).
 ///
 /// Elysium (chain 99901):
 ///   SAPR_TOKEN=0x... forge script script/DeployFixBond.s.sol --rpc-url https://rpc.elysium.kinetiq.xyz \
@@ -52,7 +52,7 @@ contract DeployFixBond is Settings {
     }
 
     function _config() private view returns (Config memory c) {
-        string memory path = _path(".json");
+        string memory path = _deploymentFile(".json");
         string memory home = vm.exists(path) ? vm.readFile(path) : "";
         c.token = _envAddress("SAPR_TOKEN");
         c.gate = _setting("GATE", home, ".SapperSettlementGate");
@@ -79,12 +79,7 @@ contract DeployFixBond is Settings {
         vm.serializeAddress(k, "treasury", c.treasury);
         vm.serializeBytes(k, "constructorArgs", abi.encode(c.token, c.gate, c.verifier, c.treasury, deployer));
         string memory json = vm.serializeAddress(k, "SapperFixBond", address(bond));
-        vm.createDir(string.concat(vm.projectRoot(), "/deployments"), true);
-        vm.writeJson(json, _path(".fix-bond.json"));
-    }
-
-    function _path(string memory suffix) private view returns (string memory) {
-        string memory name = _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
-        return string.concat(vm.projectRoot(), "/deployments/", name, suffix);
+        vm.createDir(_deployments(), true);
+        vm.writeJson(json, _deploymentFile(".fix-bond.json"));
     }
 }

@@ -21,7 +21,7 @@ contract DeploySettingsTest is ScriptEnv {
 
     /// A script whose required settings are all set, under a prefix of the test's own.
     function _script(string memory test) internal returns (PrefixedDeploy script, string memory prefix) {
-        prefix = string.concat("DEPLOY_SETTINGS_", test, "_");
+        prefix = _isolated(string.concat("deploy-settings/", test));
         _setEnv(prefix, "SETTLEMENT_TOKEN", vm.toString(address(usdg)));
         _setEnv(prefix, "TREASURY", vm.toString(makeAddr("treasury")));
         _setEnv(prefix, "KEEPER", vm.toString(makeAddr("keeper")));
@@ -38,31 +38,31 @@ contract DeploySettingsTest is ScriptEnv {
     }
 
     function test_anOwnerOneDigitShortStopsTheDeploy() public {
-        (PrefixedDeploy script, string memory p) = _script("OWNER");
+        (PrefixedDeploy script, string memory p) = _script("owner");
         _setEnv(p, "OWNER", "0x70997970C51812dc3A010C7d01b50e0d17dc79C");
         _refuses(script, string.concat("$", p, "OWNER"));
     }
 
     function test_sapperCheckersOnAnotherSeparatorStopTheDeploy() public {
-        (PrefixedDeploy script, string memory p) = _script("SEPARATOR");
+        (PrefixedDeploy script, string memory p) = _script("separator");
         _setEnv(p, "SAPPER_CHECKERS", string.concat(vm.toString(ONE), ";", vm.toString(TWO)));
         _refuses(script, string.concat("$", p, "SAPPER_CHECKERS"));
     }
 
     function test_aShortSapperCheckerStopsTheDeploy() public {
-        (PrefixedDeploy script, string memory p) = _script("SHORT_CHECKER");
+        (PrefixedDeploy script, string memory p) = _script("short-checker");
         _setEnv(p, "SAPPER_CHECKERS", string.concat(vm.toString(ONE), ",0x3C44CdDdB6a900fa2b585dd299e03d12FA42"));
         _refuses(script, '"0x3C44CdDdB6a900fa2b585dd299e03d12FA42"');
     }
 
     function test_openOperatorsOtherThanTrueOrFalseStopsTheDeploy() public {
-        (PrefixedDeploy script, string memory p) = _script("OPEN_OPERATORS");
+        (PrefixedDeploy script, string memory p) = _script("open-operators");
         _setEnv(p, "OPEN_OPERATORS", "yes");
         _refuses(script, string.concat("$", p, "OPEN_OPERATORS"));
     }
 
     function test_aRatingWindowInDaysStopsTheDeploy() public {
-        (PrefixedDeploy script, string memory p) = _script("RATING_WINDOW");
+        (PrefixedDeploy script, string memory p) = _script("rating-window");
         _setEnv(p, "RATING_WINDOW", "3d");
         _refuses(script, string.concat("$", p, "RATING_WINDOW"));
     }

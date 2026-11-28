@@ -14,7 +14,7 @@ import {Settings} from "./Settings.sol";
 /// Required env: SAPR_TOKEN. Optional env: DEPLOYMENT_NAME (default: the chain id), GATE (default:
 /// SapperSettlementGate in deployments/<name>.json), BOOST_NOTICE (seconds, default 7 days),
 /// BOOST_EXIT_WINDOW (default 3 days), BOOST_MAX_OPEN (default 120 days, the gate's longest
-/// claim-to-settlement path, and never less).
+/// claim-to-settlement path, and never less), DEPLOYMENTS_DIR (in place of deployments/).
 contract DeployBoost is Settings {
     /// @notice The gate's longest claim-to-settlement path at its limits: 30 days to rate, 30 to
     /// review and 60 of settlement grace. Used for a gate that does not report its own limits.
@@ -27,7 +27,7 @@ contract DeployBoost is Settings {
     function run() external returns (SapperBoost boost) {
         address gate = _envOr("GATE", address(0));
         if (gate == address(0)) {
-            gate = vm.parseJsonAddress(vm.readFile(_path(".json")), ".SapperSettlementGate");
+            gate = vm.parseJsonAddress(vm.readFile(_deploymentFile(".json")), ".SapperSettlementGate");
         }
         return deploy(
             _envAddress("SAPR_TOKEN"),
@@ -64,7 +64,8 @@ contract DeployBoost is Settings {
         vm.serializeUint(k, "notice", notice);
         vm.serializeUint(k, "exitWindow", exitWindow);
         vm.serializeUint(k, "maxOpen", maxOpen);
-        vm.writeJson(vm.serializeAddress(k, "SapperBoost", address(boost)), _path(".boost.json"));
+        vm.createDir(_deployments(), true);
+        vm.writeJson(vm.serializeAddress(k, "SapperBoost", address(boost)), _deploymentFile(".boost.json"));
 
         string memory args = string.concat(
             vm.toString(token),
@@ -98,11 +99,5 @@ contract DeployBoost is Settings {
         } catch {
             return LONGEST_SETTLEMENT;
         }
-    }
-
-    /// @dev DEPLOYMENT_NAME names the suite's file, as in Deploy.s.sol; the default is the chain id.
-    function _path(string memory suffix) private view returns (string memory) {
-        string memory name = _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
-        return string.concat(vm.projectRoot(), "/deployments/", name, suffix);
     }
 }

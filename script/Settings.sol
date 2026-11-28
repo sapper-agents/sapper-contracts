@@ -40,6 +40,17 @@ abstract contract Settings is Script {
         return vm.envExists(name) ? vm.envAddress(name, ",") : byDefault;
     }
 
+    /// @dev Where deployment files are read and written: DEPLOYMENTS_DIR under the project root, `deployments` by
+    /// default.
+    function _deployments() internal view returns (string memory) {
+        return string.concat(vm.projectRoot(), "/", _envOr("DEPLOYMENTS_DIR", string("deployments")));
+    }
+
+    /// @dev `<deployments>/<DEPLOYMENT_NAME, or the chain id><suffix>`.
+    function _deploymentFile(string memory suffix) internal view returns (string memory) {
+        return string.concat(_deployments(), "/", _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid)), suffix);
+    }
+
     /// @dev The variable a setting is read from. Forge shares one environment between tests running side by side,
     /// so tests read theirs under a prefix of their own.
     function _var(string memory setting) internal view virtual returns (string memory) {

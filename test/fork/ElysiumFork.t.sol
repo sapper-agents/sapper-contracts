@@ -26,7 +26,7 @@ contract ElysiumForkTest is ElysiumFlow {
         if (bytes(url).length == 0) return;
         vm.createSelectFork(url);
         live = true;
-        _deployElysium("99901-fork-test");
+        _deployElysium("elysium-fork", "99901-fork-test");
     }
 
     function _usdc(address to, uint256 amount) internal override {

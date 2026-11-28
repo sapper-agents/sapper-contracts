@@ -4,25 +4,27 @@ pragma solidity ^0.8.24;
 import {Fixture} from "./Fixture.sol";
 import {DeployFixBond} from "../script/DeployFixBond.s.sol";
 import {SapperFixBond} from "../src/SapperFixBond.sol";
+import {ScriptEnv, PrefixedFixBond} from "./ScriptEnv.sol";
 
-contract DeployFixBondTest is Fixture {
-    // Forge shares one environment between suites running side by side, so SAPR_TOKEN names the same
-    // address in every suite that sets it (see ElysiumFlow).
+contract DeployFixBondTest is Fixture, ScriptEnv {
+    string constant DIR = "deploy-fix-bond";
     address constant sapr = address(uint160(uint256(keccak256("sapper.test.sapr"))));
     address safe = makeAddr("safe");
+    string p;
 
     function setUp() public override {
         super.setUp();
         deployCodeTo("FixBondMocks.sol:MockSapr", sapr);
-        vm.setEnv("SAPR_TOKEN", vm.toString(sapr));
-        vm.setEnv("GATE", vm.toString(address(gate)));
-        vm.setEnv("VERIFIER", vm.toString(keeper));
-        vm.setEnv("TREASURY", vm.toString(treasury));
-        vm.setEnv("OWNER", vm.toString(safe));
+        p = _isolated(DIR);
+        _setEnv(p, "SAPR_TOKEN", vm.toString(sapr));
+        _setEnv(p, "GATE", vm.toString(address(gate)));
+        _setEnv(p, "VERIFIER", vm.toString(keeper));
+        _setEnv(p, "TREASURY", vm.toString(treasury));
+        _setEnv(p, "OWNER", vm.toString(safe));
     }
 
     function test_deploysWiredToTheGateWithATwoStepOwner() public {
-        DeployFixBond script = new DeployFixBond();
+        DeployFixBond script = new PrefixedFixBond(p);
         SapperFixBond bond = script.run();
 
         assertEq(address(bond.token()), sapr);
@@ -34,8 +36,7 @@ contract DeployFixBondTest is Fixture {
         bond.acceptOwnership();
         assertEq(bond.owner(), safe);
 
-        string memory json =
-            vm.readFile(string.concat(vm.projectRoot(), "/deployments/", vm.toString(block.chainid), ".fix-bond.json"));
+        string memory json = _readDeployment(DIR, string.concat(vm.toString(block.chainid), ".fix-bond.json"));
         assertEq(vm.parseJsonAddress(json, ".SapperFixBond"), address(bond));
         assertEq(vm.parseJsonAddress(json, ".saprToken"), sapr);
         assertEq(vm.parseJsonAddress(json, ".pendingOwner"), safe);
@@ -46,7 +47,7 @@ contract DeployFixBondTest is Fixture {
     }
 
     function test_refusesATokenThatIsNotEighteenDecimals() public {
-        DeployFixBond script = new DeployFixBond();
+        DeployFixBond script = new PrefixedFixBond(p);
         vm.expectRevert(abi.encodeWithSelector(DeployFixBond.BadToken.selector, address(usdg)));
         script.deploy(DeployFixBond.Config(address(usdg), address(gate), keeper, treasury, safe));
         vm.expectRevert(abi.encodeWithSelector(DeployFixBond.BadToken.selector, safe));
@@ -54,7 +55,7 @@ contract DeployFixBondTest is Fixture {
     }
 
     function test_refusesAnAddressThatIsNotAGate() public {
-        DeployFixBond script = new DeployFixBond();
+        DeployFixBond script = new PrefixedFixBond(p);
         vm.expectRevert(abi.encodeWithSelector(DeployFixBond.BadGate.selector, safe));
         script.deploy(DeployFixBond.Config(sapr, safe, keeper, treasury, safe));
     }

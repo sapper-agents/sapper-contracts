@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Fixture} from "./Fixture.sol";
+import {ScriptEnv, PrefixedBoost} from "./ScriptEnv.sol";
 import {DeployBoost} from "../script/DeployBoost.s.sol";
 import {SapperBoost} from "../src/SapperBoost.sol";
 import {ISapperFindings} from "../src/interfaces/ISapperFindings.sol";
@@ -30,19 +31,20 @@ contract LimitlessGate {
     }
 }
 
-/// The script's `deploy` is called with its arguments. Environment variables belong to the whole
-/// test process, so tests that set them differently would race each other.
-contract DeployBoostTest is Fixture {
+/// The script's `deploy` is called with its arguments. Tests run side by side, so each one that deploys writes
+/// to a directory of its own.
+contract DeployBoostTest is Fixture, ScriptEnv {
     MockSapr sapr;
     DeployBoost script;
 
     function setUp() public override {
         super.setUp();
         sapr = new MockSapr();
-        script = new DeployBoost();
+        script = new PrefixedBoost(_isolated("deploy-boost"));
     }
 
     function test_deploysAgainstTheRealGate() public {
+        script = new PrefixedBoost(_isolated("deploy-boost/real-gate"));
         SapperBoost boost = script.deploy(address(sapr), address(gate), 7 days, 3 days, 120 days);
         assertEq(address(boost.token()), address(sapr));
         assertEq(address(boost.gate()), address(gate));
@@ -51,7 +53,7 @@ contract DeployBoostTest is Fixture {
         assertEq(boost.exitWindow(), 3 days);
         assertEq(boost.maxOpen(), 120 days);
 
-        string memory json = vm.readFile(string.concat(vm.projectRoot(), "/deployments/31337.boost.json"));
+        string memory json = _readDeployment("deploy-boost/real-gate", "31337.boost.json");
         assertEq(vm.parseJsonAddress(json, ".SapperBoost"), address(boost));
         assertEq(vm.parseJsonAddress(json, ".gate"), address(gate));
     }

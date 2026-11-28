@@ -4,6 +4,9 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {Settings} from "../script/Settings.sol";
 import {Deploy} from "../script/Deploy.s.sol";
+import {DeployBoost} from "../script/DeployBoost.s.sol";
+import {DeployFixBond} from "../script/DeployFixBond.s.sol";
+import {DeploySafe} from "../script/DeploySafe.s.sol";
 
 /// Forge shares one environment between tests running side by side, so a script made with a prefix reads every
 /// setting from `<prefix><setting>` and no other test can change it underneath.
@@ -27,8 +30,43 @@ contract PrefixedDeploy is Deploy, Prefixed {
     }
 }
 
+contract PrefixedBoost is DeployBoost, Prefixed {
+    constructor(string memory prefix) Prefixed(prefix) {}
+
+    function _var(string memory setting) internal view override(Settings, Prefixed) returns (string memory) {
+        return super._var(setting);
+    }
+}
+
+contract PrefixedFixBond is DeployFixBond, Prefixed {
+    constructor(string memory prefix) Prefixed(prefix) {}
+
+    function _var(string memory setting) internal view override(Settings, Prefixed) returns (string memory) {
+        return super._var(setting);
+    }
+}
+
+contract PrefixedSafe is DeploySafe, Prefixed {
+    constructor(string memory prefix) Prefixed(prefix) {}
+
+    function _var(string memory setting) internal view override(Settings, Prefixed) returns (string memory) {
+        return super._var(setting);
+    }
+}
+
 abstract contract ScriptEnv is Test {
     bytes4 constant CHEATCODE_ERROR = bytes4(keccak256("CheatcodeError(string)"));
+
+    /// A prefix for the scripts' settings that no other test uses, with DEPLOYMENTS_DIR set to
+    /// out/test-deployments/<dir>, so the test's deployment files never replace a real record.
+    function _isolated(string memory dir) internal returns (string memory prefix) {
+        prefix = string.concat(dir, ":");
+        _setEnv(prefix, "DEPLOYMENTS_DIR", string.concat("out/test-deployments/", dir));
+    }
+
+    function _readDeployment(string memory dir, string memory file) internal view returns (string memory) {
+        return vm.readFile(string.concat(vm.projectRoot(), "/out/test-deployments/", dir, "/", file));
+    }
 
     function _setEnv(string memory prefix, string memory setting, string memory value) internal {
         vm.setEnv(string.concat(prefix, setting), value);

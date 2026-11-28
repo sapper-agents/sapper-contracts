@@ -5,7 +5,6 @@ import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.s
 import {IdentityRegistryUpgradeable} from "../vendor/erc-8004/IdentityRegistryUpgradeable.sol";
 import {Deploy} from "../script/Deploy.s.sol";
 import {DeployElysium} from "../script/DeployElysium.s.sol";
-import {DeploySafe} from "../script/DeploySafe.s.sol";
 import {SapperScope} from "../src/SapperScope.sol";
 import {SapperBountyPot} from "../src/SapperBountyPot.sol";
 import {SapperCheckerNet} from "../src/SapperCheckerNet.sol";
@@ -18,24 +17,28 @@ import {Severity} from "../src/interfaces/ISapperBountyPot.sol";
 import {ElysiumFlow, ElysiumScript} from "./ElysiumFlow.sol";
 import {MockUSDG} from "./mocks/Mocks.sol";
 import {ISafe} from "../script/SafeTreasury.sol";
+import {PrefixedSafe} from "./ScriptEnv.sol";
 
 /// The Elysium script on a local chain that claims to be 99901, with a permit token where USDC lives.
 contract DeployElysiumTest is ElysiumFlow {
     address constant SAFE_FACTORY = 0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67;
+    string constant DIR = "deploy-elysium";
     string constant NAME = "99901-test";
 
     function setUp() public {
         vm.chainId(99901);
         deployCodeTo("Mocks.sol:MockUSDG", USDC);
         deployCodeTo("Mocks.sol:MockSafeFactory", SAFE_FACTORY);
-        _deployElysium(NAME);
+        _deployElysium(DIR, NAME);
     }
 
     function _usdc(address to, uint256 amount) internal override {
         MockUSDG(USDC).mint(to, amount);
     }
 
-    function test_deploysTheSuiteWithSaprStakeAndAFreshIdentityRegistry() public view {
+    function test_deploysTheSuiteWithSaprStakeAndAFreshIdentityRegistry() public {
+        // Every test's setUp writes the same file; this one reads a file only it writes.
+        _deployElysium("deploy-elysium/record", NAME);
         SapperBountyPot pot = SapperBountyPot(d.pot);
         SapperCheckerNet net = SapperCheckerNet(d.checkerNet);
         SapperSettlementGate gate = SapperSettlementGate(d.gate);
@@ -85,7 +88,7 @@ contract DeployElysiumTest is ElysiumFlow {
             address(uint160(uint256(vm.load(d.identity, ERC1967Utils.IMPLEMENTATION_SLOT)))), d.identityImplementation
         );
 
-        string memory json = vm.readFile(string.concat(vm.projectRoot(), "/deployments/", NAME, ".json"));
+        string memory json = _readDeployment("deploy-elysium/record", string.concat(NAME, ".json"));
         assertEq(vm.parseJsonUint(json, ".chainId"), 99901);
         assertEq(vm.parseJsonAddress(json, ".asset"), USDC);
         assertEq(vm.parseJsonAddress(json, ".stakeToken"), SAPR);
@@ -105,7 +108,7 @@ contract DeployElysiumTest is ElysiumFlow {
     function test_refusesFewerThanThreeSapperCheckers() public {
         address[] memory two = new address[](2);
         (two[0], two[1]) = (makeAddr("checker0"), makeAddr("checker1"));
-        ElysiumScript script = new ElysiumScript(two);
+        ElysiumScript script = new ElysiumScript(two, prefix);
         vm.expectRevert(abi.encodeWithSelector(DeployElysium.TooFewCheckers.selector, 2));
         script.deploy(NAME);
     }
@@ -114,21 +117,21 @@ contract DeployElysiumTest is ElysiumFlow {
     function test_refusesARepeatedOrZeroSapperChecker() public {
         address[] memory three = _checkers();
         three[2] = three[0];
-        ElysiumScript script = new ElysiumScript(three);
+        ElysiumScript script = new ElysiumScript(three, prefix);
         vm.expectRevert(abi.encodeWithSelector(Deploy.DuplicateSapperChecker.selector, three[0]));
         script.deploy(NAME);
 
         three = _checkers();
         three[1] = address(0);
-        script = new ElysiumScript(three);
+        script = new ElysiumScript(three, prefix);
         vm.expectRevert(Deploy.ZeroSapperChecker.selector);
         script.deploy(NAME);
     }
 
     function test_reusesTheTreasurySafeWhenItAlreadyExists() public {
         address before = treasury;
-        assertEq(new DeploySafe().predict(), before);
-        _deployElysium("99901-again-test");
+        assertEq(new PrefixedSafe(prefix).predict(), before);
+        _deployElysium(DIR, "99901-again-test");
         assertEq(treasury, before);
     }
 

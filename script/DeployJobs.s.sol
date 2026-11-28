@@ -12,8 +12,9 @@ import {Settings} from "./Settings.sol";
 /// deployments/<name>.json and are required without that file.
 /// Optional env: PAYMENT_TOKEN (required except on Elysium, where it defaults to bridged USDC),
 /// HOME_CHAIN_ID (when set, the script refuses to run on any other chain), DEPLOYMENT_NAME (the suite's
-/// file name, default the chain id). startBlock is the RPC height when the script ran, at or before the
-/// deploy block; on Arbitrum Orbit chains block.number inside the EVM is the parent chain's.
+/// file name, default the chain id), DEPLOYMENTS_DIR (in place of deployments/). startBlock is the RPC
+/// height when the script ran, at or before the deploy block; on Arbitrum Orbit chains block.number inside
+/// the EVM is the parent chain's.
 contract DeployJobs is Settings {
     uint256 constant ELYSIUM = 99901;
     address constant ELYSIUM_USDC = 0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65;
@@ -30,7 +31,7 @@ contract DeployJobs is Settings {
         if (token == address(0)) revert NoPaymentToken(block.chainid);
         if (token.code.length == 0) revert NotAToken(token);
         address provider = _envAddress("PROVIDER");
-        string memory suite = vm.exists(_path(".json")) ? vm.readFile(_path(".json")) : "";
+        string memory suite = vm.exists(_deploymentFile(".json")) ? vm.readFile(_deploymentFile(".json")) : "";
         address evaluator = _setting("EVALUATOR", suite, ".keeper");
         address treasury = _setting("TREASURY", suite, ".treasury");
         if (provider == treasury) revert ProviderIsTreasury();
@@ -50,17 +51,12 @@ contract DeployJobs is Settings {
         vm.serializeAddress(k, "evaluator", evaluator);
         vm.serializeAddress(k, "treasury", treasury);
         string memory json = vm.serializeAddress(k, "SapperJobs", address(jobs));
-        vm.createDir(string.concat(vm.projectRoot(), "/deployments"), true);
-        vm.writeJson(json, _path(".jobs.json"));
+        vm.createDir(_deployments(), true);
+        vm.writeJson(json, _deploymentFile(".jobs.json"));
     }
 
     function _setting(string memory name, string memory suite, string memory key) private view returns (address) {
         if (bytes(suite).length == 0) return _envAddress(name);
         return _envOr(name, vm.parseJsonAddress(suite, key));
-    }
-
-    function _path(string memory suffix) private view returns (string memory) {
-        string memory name = _envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
-        return string.concat(vm.projectRoot(), "/deployments/", name, suffix);
     }
 }
