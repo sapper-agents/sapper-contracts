@@ -100,4 +100,12 @@ contract DeploySettingsTest is ScriptEnv {
         vm.expectRevert(abi.encodeWithSelector(Deploy.ZeroSetting.selector, "RESOLVER"));
         script.run();
     }
+
+    /// Zero used to mean "keep the gate's default"; the gate's setter refuses it.
+    function test_aZeroWindowIsRefusedRatherThanReadAsUnset() public {
+        (PrefixedDeploy script, string memory p) = _script("zero-resolver-window");
+        _setEnv(p, "RESOLVER_WINDOW", "0");
+        vm.expectRevert(abi.encodeWithSelector(Deploy.BelowMinimum.selector, "RESOLVER_WINDOW", 0, 1));
+        script.run();
+    }
 }

@@ -137,13 +137,11 @@ contract DeployTest is ScriptEnv {
         // Read from the environment, an oversized setting stops the deploy rather than being truncated.
         Deploy script = new PrefixedDeploy(p);
         _setEnv(p, "OPERATOR_SLASH_BPS", "70000");
-        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "OPERATOR_SLASH_BPS", 70_000, 65_535));
+        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "OPERATOR_SLASH_BPS", 70_000, 5_000));
         script.run();
         _setEnv(p, "OPERATOR_SLASH_BPS", "2000");
         _setEnv(p, "RATING_WINDOW", "18446744073709551617");
-        vm.expectRevert(
-            abi.encodeWithSelector(Deploy.OutOfRange.selector, "RATING_WINDOW", 2 ** 64 + 1, type(uint64).max)
-        );
+        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "RATING_WINDOW", 2 ** 64 + 1, 30 days));
         script.run();
         _setEnv(p, "RATING_WINDOW", vm.toString(uint256(2 days)));
     }

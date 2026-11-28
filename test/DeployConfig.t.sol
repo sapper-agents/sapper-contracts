@@ -49,6 +49,8 @@ contract DeployConfigTest is ScriptEnv {
         c.stakeToken = address(usdg);
         c.minStake = 100e6;
         c.owner = safe;
+        c.ratingWindow = 7 days;
+        c.resolverWindow = 3 days;
         c.operatorSlashBps = 1_000;
         c.operatorMaxOpenClaims = 4;
     }
@@ -82,18 +84,14 @@ contract DeployConfigTest is ScriptEnv {
         Deploy.Config memory c = _base();
         c.operatorSlashBps = 70_000;
         ConfiguredDeploy script = new ConfiguredDeploy(c, p);
-        vm.expectRevert(
-            abi.encodeWithSelector(Deploy.OutOfRange.selector, "OPERATOR_SLASH_BPS", 70_000, type(uint16).max)
-        );
+        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "OPERATOR_SLASH_BPS", 70_000, 5_000));
         script.deploy("params-test");
 
         c = _base();
         c.ratingWindow = uint256(type(uint64).max) + 2;
         script = new ConfiguredDeploy(c, p);
         vm.expectRevert(
-            abi.encodeWithSelector(
-                Deploy.OutOfRange.selector, "RATING_WINDOW", uint256(type(uint64).max) + 2, type(uint64).max
-            )
+            abi.encodeWithSelector(Deploy.OutOfRange.selector, "RATING_WINDOW", uint256(type(uint64).max) + 2, 30 days)
         );
         script.deploy("params-test");
 
@@ -102,7 +100,7 @@ contract DeployConfigTest is ScriptEnv {
         script = new ConfiguredDeploy(c, p);
         vm.expectRevert(
             abi.encodeWithSelector(
-                Deploy.OutOfRange.selector, "RESOLVER_WINDOW", uint256(type(uint64).max) + 1, type(uint64).max
+                Deploy.OutOfRange.selector, "RESOLVER_WINDOW", uint256(type(uint64).max) + 1, 14 days
             )
         );
         script.deploy("params-test");
@@ -118,12 +116,64 @@ contract DeployConfigTest is ScriptEnv {
         script.deploy("params-test");
     }
 
-    function test_aSettingPastItsContractsLimitStillStopsTheDeploy() public {
+    /// The setters would refuse these with a bare BadConfig once the contracts were already deployed.
+    function test_aSettingPastItsSettersBoundNamesItselfBeforeTheDeploy() public {
         Deploy.Config memory c = _base();
         c.operatorSlashBps = 5_001;
         ConfiguredDeploy script = new ConfiguredDeploy(c, p);
-        vm.expectRevert(SapperOperators.BadConfig.selector);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "OPERATOR_SLASH_BPS", 5_001, 5_000));
         script.deploy("params-test");
+
+        c = _base();
+        c.ratingWindow = 30 days + 1;
+        script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "RATING_WINDOW", 30 days + 1, 30 days));
+        script.deploy("params-test");
+
+        c = _base();
+        c.resolverWindow = 14 days + 1;
+        script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.OutOfRange.selector, "RESOLVER_WINDOW", 14 days + 1, 14 days));
+        script.deploy("params-test");
+
+        c = _base();
+        c.resolverWindow = 0;
+        script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.BelowMinimum.selector, "RESOLVER_WINDOW", 0, 1));
+        script.deploy("params-test");
+
+        c = _base();
+        c.operatorMaxOpenClaims = 0;
+        script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.BelowMinimum.selector, "OPERATOR_MAX_OPEN_CLAIMS", 0, 1));
+        script.deploy("params-test");
+    }
+
+    function test_aZeroKeeperOrTreasuryIsNamed() public {
+        Deploy.Config memory c = _base();
+        c.keeper = address(0);
+        ConfiguredDeploy script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.ZeroSetting.selector, "KEEPER"));
+        script.deploy("params-test");
+
+        c = _base();
+        c.treasury = address(0);
+        script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.ZeroSetting.selector, "TREASURY"));
+        script.deploy("params-test");
+    }
+
+    /// The script mirrors these because it checks settings before the contracts exist.
+    function test_theMirroredBoundsAndDefaultsMatchTheContracts() public {
+        Deploy.Config memory c = _base();
+        ConfiguredDeploy script = new ConfiguredDeploy(c, p);
+        Deploy.Deployment memory d = script.deploy("params-test");
+        SapperSettlementGate gate = SapperSettlementGate(d.gate);
+        assertEq(script.MAX_RATING_WINDOW(), gate.MAX_RATING_WINDOW());
+        assertEq(script.MAX_RESOLVER_WINDOW(), gate.MAX_RESOLVER_WINDOW());
+        assertEq(script.MAX_SLASH_BPS(), SapperOperators(d.operators).MAX_SLASH_BPS());
+        assertEq(script.DEFAULT_RATING_WINDOW(), gate.ratingWindow());
+        assertEq(script.DEFAULT_RESOLVER_WINDOW(), gate.resolverWindow());
     }
 
     function test_settingsAtTheirLimitsDeployExactly() public {

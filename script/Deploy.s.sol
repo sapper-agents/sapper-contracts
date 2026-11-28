@@ -66,8 +66,18 @@ contract Deploy is Settings {
         address[] sapperCheckers;
     }
 
+    /// @notice The bounds the contracts' setters apply, mirrored because a contract's constants cannot be read
+    /// before it exists. DeployConfigTest holds each to the deployed contract.
+    uint256 public constant MAX_RATING_WINDOW = 30 days; // SapperSettlementGate.MAX_RATING_WINDOW
+    uint256 public constant MAX_RESOLVER_WINDOW = 14 days; // SapperSettlementGate.MAX_RESOLVER_WINDOW
+    uint256 public constant MAX_SLASH_BPS = 5_000; // SapperOperators.MAX_SLASH_BPS
+    /// @notice The gate's own windows, which an unset setting keeps.
+    uint256 public constant DEFAULT_RATING_WINDOW = 7 days; // SapperSettlementGate.ratingWindow
+    uint256 public constant DEFAULT_RESOLVER_WINDOW = 3 days; // SapperSettlementGate.resolverWindow
+
     error ZeroSetting(string setting);
     error OutOfRange(string setting, uint256 value, uint256 max);
+    error BelowMinimum(string setting, uint256 value, uint256 min);
     error MinStakeRequired();
     error EmptyStakeToken(address token);
     error ZeroSapperChecker();
@@ -106,13 +116,14 @@ contract Deploy is Settings {
         d.operators = address(new SapperOperators(d.gate, d.deployer));
         SapperBountyPot(d.pot).setGate(d.gate);
         SapperCheckerNet(d.checkerNet).setGate(d.gate);
-        if (c.ratingWindow != 0) SapperSettlementGate(d.gate).setRatingWindow(uint64(c.ratingWindow));
-        if (c.resolverWindow != 0) SapperSettlementGate(d.gate).setResolverWindow(uint64(c.resolverWindow));
+        SapperSettlementGate gate = SapperSettlementGate(d.gate);
+        if (c.ratingWindow != gate.ratingWindow()) gate.setRatingWindow(uint64(c.ratingWindow));
+        if (c.resolverWindow != gate.resolverWindow()) gate.setResolverWindow(uint64(c.resolverWindow));
         if (c.operatorSlashBps != 1_000) SapperOperators(d.operators).setSlashBps(uint16(c.operatorSlashBps));
         if (c.operatorMaxOpenClaims != 4) {
             SapperOperators(d.operators).setMaxOpenClaims(uint32(c.operatorMaxOpenClaims));
         }
-        if (c.openOperators) SapperSettlementGate(d.gate).setOperators(d.operators);
+        if (c.openOperators) gate.setOperators(d.operators);
         for (uint256 i; i < c.sapperCheckers.length; ++i) {
             SapperCheckerNet(d.checkerNet).setSapperRun(c.sapperCheckers[i], true);
         }
@@ -147,8 +158,8 @@ contract Deploy is Settings {
         c.stakeToken = _envOr("STAKE_TOKEN", c.settlementToken);
         // 100e6 is 100 units of a six-decimal stablecoin; any other stake token names its own minimum.
         c.minStake = _envOr("MIN_STAKE", c.stakeToken == c.settlementToken ? uint256(100e6) : 0);
-        c.ratingWindow = _envOr("RATING_WINDOW", uint256(0));
-        c.resolverWindow = _envOr("RESOLVER_WINDOW", uint256(0));
+        c.ratingWindow = _envOr("RATING_WINDOW", DEFAULT_RATING_WINDOW);
+        c.resolverWindow = _envOr("RESOLVER_WINDOW", DEFAULT_RESOLVER_WINDOW);
         c.owner = _envOr("OWNER", address(0));
         _operatorConfig(c);
     }
@@ -160,20 +171,22 @@ contract Deploy is Settings {
         c.sapperCheckers = _envOr("SAPPER_CHECKERS", new address[](0));
     }
 
-    /// @dev Runs before anything is sent, so the narrowing casts in `deploy` cannot turn an oversized
-    /// setting into a smaller one its contract accepts. The setters then apply their own limits.
+    /// @dev Runs before anything is sent. Each numeric setting is held to the bounds its setter applies, so a
+    /// value out of range names its setting, and the narrowing casts in `deploy` never truncate one.
     function _check(Config memory c) internal view {
         // The gate prices claim bonds from the stake token's supply, so a token without one bonds nothing.
         if (c.stakeToken.code.length == 0 || IERC20(c.stakeToken).totalSupply() == 0) {
             revert EmptyStakeToken(c.stakeToken);
         }
         if (c.minStake == 0) revert MinStakeRequired();
+        _nonZero("TREASURY", c.treasury);
+        _nonZero("KEEPER", c.keeper);
         _nonZero("GUARDIAN", c.guardian);
         _nonZero("RESOLVER", c.resolver);
-        _inRange("RATING_WINDOW", c.ratingWindow, type(uint64).max);
-        _inRange("RESOLVER_WINDOW", c.resolverWindow, type(uint64).max);
-        _inRange("OPERATOR_SLASH_BPS", c.operatorSlashBps, type(uint16).max);
-        _inRange("OPERATOR_MAX_OPEN_CLAIMS", c.operatorMaxOpenClaims, type(uint32).max);
+        _inRange("RATING_WINDOW", c.ratingWindow, 1, MAX_RATING_WINDOW);
+        _inRange("RESOLVER_WINDOW", c.resolverWindow, 1, MAX_RESOLVER_WINDOW);
+        _inRange("OPERATOR_SLASH_BPS", c.operatorSlashBps, 0, MAX_SLASH_BPS);
+        _inRange("OPERATOR_MAX_OPEN_CLAIMS", c.operatorMaxOpenClaims, 1, type(uint32).max);
         // A closed contract draws only these, so each has to be a real and distinct Checker.
         address[] memory ours = c.sapperCheckers;
         for (uint256 i; i < ours.length; ++i) {
@@ -188,7 +201,8 @@ contract Deploy is Settings {
         if (value == address(0)) revert ZeroSetting(setting);
     }
 
-    function _inRange(string memory setting, uint256 value, uint256 max) private pure {
+    function _inRange(string memory setting, uint256 value, uint256 min, uint256 max) private pure {
+        if (value < min) revert BelowMinimum(setting, value, min);
         if (value > max) revert OutOfRange(setting, value, max);
     }
 

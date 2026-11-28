@@ -43,8 +43,8 @@ contract DeployElysium is Deploy, SafeTreasury {
         c.resolver = admin;
         c.keeper = _envOr("KEEPER", vm.parseJsonAddress(today, ".keeper"));
         c.attester = _envOr("CONTROL_ATTESTER", address(0));
-        c.ratingWindow = _envOr("RATING_WINDOW", uint256(0));
-        c.resolverWindow = _envOr("RESOLVER_WINDOW", uint256(0));
+        c.ratingWindow = _envOr("RATING_WINDOW", DEFAULT_RATING_WINDOW);
+        c.resolverWindow = _envOr("RESOLVER_WINDOW", DEFAULT_RESOLVER_WINDOW);
         _operatorConfig(c);
         if (c.sapperCheckers.length < 3) revert TooFewCheckers(c.sapperCheckers.length);
     }

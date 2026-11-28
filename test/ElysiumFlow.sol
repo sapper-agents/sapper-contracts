@@ -30,8 +30,6 @@ contract ElysiumScript is DeployElysium, Prefixed {
     }
 
     function _operatorConfig(Config memory c) internal view override {
-        c.ratingWindow = 0;
-        c.resolverWindow = 0;
         c.operatorSlashBps = 1_000;
         c.operatorMaxOpenClaims = 4;
         c.sapperCheckers = _checkers;
