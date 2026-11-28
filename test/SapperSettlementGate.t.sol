@@ -14,17 +14,21 @@ contract SapperSettlementGateTest is Fixture {
     function test_claimGuards() public {
         vm.expectRevert(SapperSettlementGate.NotKeeper.selector);
         gate.claim(F, target, chain, 1, 0, breaker, agentId, 0);
+        _drawRound(F);
 
         address stray = address(new OwnedTarget(client));
         vm.startPrank(keeper);
         vm.expectRevert(abi.encodeWithSelector(SapperSettlementGate.NotInScope.selector, stray, chain));
         gate.claim(F, stray, chain, 1, 0, breaker, agentId, 0);
+        _drawRound(F);
         vm.expectRevert(abi.encodeWithSelector(SapperSettlementGate.BadTier.selector, 3));
         gate.claim(F, target, chain, 1, 0, breaker, agentId, 3);
+        _drawRound(F);
         vm.expectRevert(SapperSettlementGate.ZeroFinding.selector);
         gate.claim(bytes32(0), target, chain, 1, 0, breaker, agentId, 0);
         vm.expectRevert(SapperSettlementGate.ZeroAddress.selector);
         gate.claim(F, target, chain, 1, 0, address(0), agentId, 0);
+        _drawRound(F);
         vm.stopPrank();
 
         _claim(F);
@@ -36,6 +40,7 @@ contract SapperSettlementGateTest is Fixture {
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(SapperSettlementGate.FindingExists.selector, F));
         gate.claim(F, target, chain, 1, 0, breaker, agentId, 0);
+        _drawRound(F);
     }
 
     function test_guardianPausesNewClaimsOnly() public {
@@ -51,6 +56,7 @@ contract SapperSettlementGateTest is Fixture {
         vm.prank(keeper);
         vm.expectRevert(SapperSettlementGate.ClaimsArePaused.selector);
         gate.claim(G, target, chain, 1, 0, breaker, agentId, 0);
+        _drawRound(G);
 
         _rate(F, Severity.High, ROOT_CAUSE);
         vm.warp(block.timestamp + 72 hours);
@@ -378,11 +384,12 @@ contract SapperSettlementGateTest is Fixture {
         _rate(F, Severity.High, ROOT_CAUSE);
 
         vm.prank(client);
-        gate.dispute(F, Severity.Medium, bytes32(0));
+        gate.dispute(F, Severity.Medium, bytes32(0), EVIDENCE);
+        _drawVote(F);
         assertEq(uint8(_status(F)), uint8(SapperSettlementGate.Status.Disputed));
         assertEq(uint8(gate.disputeOf(F).proposedSeverity), uint8(Severity.Medium));
 
-        vm.warp(block.timestamp + 10 days);
+        vm.warp(block.timestamp + gate.resolverWindow());
         assertFalse(gate.settleable(F));
         vm.expectRevert(abi.encodeWithSelector(SapperBountyPot.NotSettleable.selector, F));
         pot.settle(F);
@@ -403,7 +410,8 @@ contract SapperSettlementGateTest is Fixture {
 
         _table(10_000e6, 0, 0, 0);
         vm.prank(client);
-        gate.dispute(F, Severity.High, bytes32(0));
+        gate.dispute(F, Severity.High, bytes32(0), EVIDENCE);
+        _drawVote(F);
 
         vm.expectEmit(address(gate));
         emit SapperSettlementGate.DisputeResolved(F, Severity.High, false, 2_500e6);
@@ -426,7 +434,8 @@ contract SapperSettlementGateTest is Fixture {
         _confirm(F);
         _rate(F, Severity.High, ROOT_CAUSE);
         vm.prank(client);
-        gate.dispute(F, Severity.Low, keccak256("prior report"));
+        gate.dispute(F, Severity.Low, keccak256("prior report"), EVIDENCE);
+        _drawVote(F);
         vm.prank(resolver);
         gate.resolve(F, Severity.Low, true);
 
@@ -450,14 +459,17 @@ contract SapperSettlementGateTest is Fixture {
         vm.expectRevert(
             abi.encodeWithSelector(SapperSettlementGate.BadStatus.selector, F, SapperSettlementGate.Status.Confirmed)
         );
-        gate.dispute(F, Severity.Low, 0);
+        gate.dispute(F, Severity.Low, 0, EVIDENCE);
+        _drawVote(F);
 
         _rate(F, Severity.High, ROOT_CAUSE);
         vm.expectRevert(SapperSettlementGate.NotClient.selector);
-        gate.dispute(F, Severity.Low, 0);
+        gate.dispute(F, Severity.Low, 0, EVIDENCE);
+        _drawVote(F);
 
         vm.prank(client);
-        gate.dispute(F, Severity.Low, 0);
+        gate.dispute(F, Severity.Low, 0, EVIDENCE);
+        _drawVote(F);
 
         vm.expectRevert(SapperSettlementGate.NotResolver.selector);
         gate.resolve(F, Severity.Low, false);
@@ -469,7 +481,8 @@ contract SapperSettlementGateTest is Fixture {
         gate.resolve(F, Severity.High, false);
         vm.prank(client);
         vm.expectRevert(abi.encodeWithSelector(SapperSettlementGate.ReviewClosed.selector, uint64(block.timestamp)));
-        gate.dispute(F, Severity.Low, 0);
+        gate.dispute(F, Severity.Low, 0, EVIDENCE);
+        _drawVote(F);
     }
 
     function test_expiredLockRefundsAndCannotSettle() public {
@@ -495,7 +508,8 @@ contract SapperSettlementGateTest is Fixture {
         _confirm(F);
         _rate(F, Severity.Critical, ROOT_CAUSE);
         vm.prank(client);
-        gate.dispute(F, Severity.Low, 0);
+        gate.dispute(F, Severity.Low, 0, EVIDENCE);
+        _drawVote(F);
 
         vm.warp(pot.lockOf(F).expiry + 1);
         pot.reclaimExpired(F);

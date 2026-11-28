@@ -41,6 +41,7 @@ abstract contract Fixture is Test {
     bytes32 constant ROOT = keccak256("invariants");
     bytes32 constant RESULT = keccak256("replay result");
     bytes32 constant ROOT_CAUSE = keccak256("unchecked price");
+    bytes32 constant EVIDENCE = keccak256("owner evidence");
 
     function setUp() public virtual {
         chain = uint64(block.chainid);
@@ -85,6 +86,26 @@ abstract contract Fixture is Test {
         usdg.approve(address(net), amount);
         net.stake(amount);
         vm.stopPrank();
+        // The fixture's target is closed to outside operators, so its rounds draw Sapper-run checkers.
+        vm.prank(owner);
+        net.setSapperRun(c, true);
+    }
+
+    /// Makes a requested replay round's draw in the next block. Does nothing when none is pending.
+    function _drawRound(bytes32 id) internal returns (address[] memory) {
+        if (net.pendingRound(id).seedBlock != 0) {
+            vm.roll(block.number + 1);
+            net.draw(id);
+        }
+        return net.round(id).assigned;
+    }
+
+    function _drawVote(bytes32 id) internal returns (address[] memory) {
+        if (net.pendingVote(id).seedBlock != 0) {
+            vm.roll(block.number + 1);
+            net.drawVote(id);
+        }
+        return net.voteRound(id).assigned;
     }
 
     function _fund(address who, uint256 amount) internal {
@@ -100,9 +121,20 @@ abstract contract Fixture is Test {
     }
 
     function _claimTier(bytes32 id, address on, uint8 tier) internal returns (address[] memory) {
+        if (gate.bondOf(id, breaker).status == SapperSettlementGate.BondStatus.None) _postBond(id, Severity.Critical);
         vm.prank(keeper);
         gate.claim(id, on, chain, uint64(block.number), keccak256(abi.encode("bundle", id)), breaker, agentId, tier);
-        return net.round(id).assigned;
+        return _drawRound(id);
+    }
+
+    /// Posts the Breaker's bond, minting whatever the tier table asks for.
+    function _postBond(bytes32 id, Severity claimed) internal {
+        uint256 amount = gate.bondFor(claimed);
+        usdg.mint(breaker, amount);
+        vm.startPrank(breaker);
+        usdg.approve(address(gate), amount);
+        gate.postBond(id, claimed);
+        vm.stopPrank();
     }
 
     function _salt(bytes32 id, address c) internal pure returns (bytes32) {

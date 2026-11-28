@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Script, console} from "forge-std/Script.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {SapperBoost} from "../src/SapperBoost.sol";
+import {ISapperFindings, ISapperControl} from "../src/interfaces/ISapperFindings.sol";
+
+/// @notice Deploys SapperBoost beside an existing settlement gate and writes
+/// deployments/<name>.boost.json. The contract has no owner, so there is nothing to hand over; the
+/// gate's owner calls gate.setBoost(<SapperBoost>) afterwards so a claim checkpoints its boost itself.
+/// Required env: SAPR_TOKEN. Optional env: DEPLOYMENT_NAME (default: the chain id), GATE (default:
+/// SapperSettlementGate in deployments/<name>.json), BOOST_NOTICE (seconds, default 7 days),
+/// BOOST_EXIT_WINDOW (default 3 days), BOOST_MAX_OPEN (default 120 days, the gate's longest
+/// claim-to-settlement path).
+contract DeployBoost is Script {
+    error BadToken(address token);
+    error BadGate(address gate);
+
+    function run() external returns (SapperBoost boost) {
+        address gate = vm.envOr("GATE", address(0));
+        if (gate == address(0)) {
+            gate = vm.parseJsonAddress(vm.readFile(_path(".json")), ".SapperSettlementGate");
+        }
+        return deploy(
+            vm.envAddress("SAPR_TOKEN"),
+            gate,
+            vm.envOr("BOOST_NOTICE", uint256(7 days)),
+            vm.envOr("BOOST_EXIT_WINDOW", uint256(3 days)),
+            vm.envOr("BOOST_MAX_OPEN", uint256(120 days))
+        );
+    }
+
+    function deploy(address token, address gate, uint256 notice, uint256 exitWindow, uint256 maxOpen)
+        public
+        returns (SapperBoost boost)
+    {
+        if (token.code.length == 0 || IERC20Metadata(token).decimals() != 18) revert BadToken(token);
+        // Fails here, before anything is deployed, if the gate does not answer the reads SapperBoost makes.
+        if (gate.code.length == 0 || ISapperFindings(gate).finding(bytes32(0)).status != 0) revert BadGate(gate);
+        address scope = ISapperFindings(gate).scope();
+        if (scope.code.length == 0 || ISapperControl(scope).controls(address(0), address(0))) revert BadGate(gate);
+
+        vm.startBroadcast();
+        boost = new SapperBoost(token, gate, notice, exitWindow, maxOpen);
+        vm.stopBroadcast();
+
+        string memory k = "boost";
+        vm.serializeUint(k, "chainId", block.chainid);
+        vm.serializeUint(k, "block", block.number);
+        vm.serializeAddress(k, "saprToken", token);
+        vm.serializeAddress(k, "gate", gate);
+        vm.serializeUint(k, "notice", notice);
+        vm.serializeUint(k, "exitWindow", exitWindow);
+        vm.serializeUint(k, "maxOpen", maxOpen);
+        vm.writeJson(vm.serializeAddress(k, "SapperBoost", address(boost)), _path(".boost.json"));
+
+        string memory args = string.concat(
+            vm.toString(token),
+            " ",
+            vm.toString(gate),
+            " ",
+            vm.toString(notice),
+            " ",
+            vm.toString(exitWindow),
+            " ",
+            vm.toString(maxOpen)
+        );
+        console.log("SapperBoost", address(boost));
+        console.log(
+            string.concat(
+                "verify: forge verify-contract ",
+                vm.toString(address(boost)),
+                " src/SapperBoost.sol:SapperBoost --chain ",
+                vm.toString(block.chainid),
+                " --verifier sourcify --constructor-args $(cast abi-encode 'constructor(address,address,uint256,uint256,uint256)' ",
+                args,
+                ")"
+            )
+        );
+    }
+
+    /// @dev DEPLOYMENT_NAME names the suite's file, as in Deploy.s.sol; the default is the chain id.
+    function _path(string memory suffix) private view returns (string memory) {
+        string memory name = vm.envOr("DEPLOYMENT_NAME", vm.toString(block.chainid));
+        return string.concat(vm.projectRoot(), "/deployments/", name, suffix);
+    }
+}

@@ -8,6 +8,7 @@ import {SapperBurnBuffer} from "../src/SapperBurnBuffer.sol";
 import {SapperCheckerNet} from "../src/SapperCheckerNet.sol";
 import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
 import {ISapperBountyPot, Severity, priceOf} from "../src/interfaces/ISapperBountyPot.sol";
+import {Ruling} from "../src/interfaces/ISapperCheckerNet.sol";
 import {MockUSDG, OwnedTarget} from "./mocks/Mocks.sol";
 
 /// Drives the real scope, pot, checker net and gate through random claim lifecycles.
@@ -31,6 +32,7 @@ contract SettlementHandler is Test {
     address[] public clients;
     address[] public targets;
     address[] public payees;
+    address[] public checkers;
     bytes32[] public ids;
     mapping(bytes32 => uint256) public clientOf;
 
@@ -38,6 +40,9 @@ contract SettlementHandler is Test {
     uint256 public withdrawn;
     uint256 public settled;
     uint256 public earningsWithdrawn;
+    uint256 public bonded;
+    uint256 public bondsWithdrawn;
+    uint256 public bondsCollected;
 
     constructor(
         MockUSDG usdg_,
@@ -62,6 +67,7 @@ contract SettlementHandler is Test {
         payees.push(roles_.fixer);
         for (uint256 i; i < checkers_.length; ++i) {
             payees.push(checkers_[i]);
+            checkers.push(checkers_[i]);
         }
         payees.push(pot_.treasury());
         payees.push(address(burn_));
@@ -96,10 +102,25 @@ contract SettlementHandler is Test {
     }
 
     function claim(uint256 c) external {
+        uint256 eligible;
+        for (uint256 i; i < checkers.length; ++i) {
+            if (net.isEligible(checkers[i])) ++eligible;
+        }
+        if (eligible < 3) return;
         uint256 k = c % clients.length;
         bytes32 id = keccak256(abi.encode("finding", ids.length));
+        Severity claimed = Severity(c % 4);
+        uint256 bond = gate.bondFor(claimed);
+        usdg.mint(roles.breaker, bond);
+        vm.startPrank(roles.breaker);
+        usdg.approve(address(gate), bond);
+        gate.postBond(id, claimed);
+        vm.stopPrank();
+        bonded += bond;
         vm.prank(roles.keeper);
         gate.claim(id, targets[k], uint64(block.chainid), uint64(block.number), id, roles.breaker, roles.agentId, 0);
+        vm.roll(block.number + 1);
+        net.draw(id);
         ids.push(id);
         clientOf[id] = k;
     }
@@ -143,13 +164,51 @@ contract SettlementHandler is Test {
         gate.rate(id, Severity(severity % 4), rootCause, workers, bps);
     }
 
-    function dispute(uint256 i, uint8 severity) external {
+    function dispute(uint256 i, uint8 severity, bool duplicate) external {
         if (ids.length == 0) return;
         bytes32 id = ids[i % ids.length];
         SapperSettlementGate.Finding memory f = gate.finding(id);
         if (f.status != SapperSettlementGate.Status.Review || block.timestamp >= f.reviewEndsAt) return;
+        if (!duplicate && f.severity == Severity.Low) return;
+        Severity s = Severity(bound(severity, 0, duplicate ? 3 : uint8(f.severity) - 1));
         vm.prank(f.client);
-        gate.dispute(id, Severity(severity % 4), bytes32(0));
+        gate.dispute(id, s, duplicate ? keccak256("known issue") : bytes32(0), keccak256("evidence"));
+        if (net.pendingVote(id).seedBlock == 0) return;
+        vm.roll(block.number + 1);
+        net.drawVote(id);
+    }
+
+    /// Mostly agreeing ballots with the odd dissenter and the odd silent checker.
+    function vote(uint256 i, uint256 seed) external {
+        if (ids.length == 0) return;
+        bytes32 id = ids[i % ids.length];
+        SapperCheckerNet.VoteRound memory v = net.voteRound(id);
+        if (v.assigned.length == 0 || v.committed != 0 || block.timestamp > v.commitEnd) return;
+        Ruling common = Ruling(seed % 3);
+        Severity lowered = Severity(bound(seed >> 8, 0, 3));
+        for (uint256 j; j < v.assigned.length; ++j) {
+            uint256 r = uint256(keccak256(abi.encode(seed, j)));
+            (Ruling ruling, Severity s) = r % 5 == 0 ? (Ruling(r % 3), Severity((r >> 8) % 4)) : (common, lowered);
+            bytes32 commitment = net.voteCommitmentOf(id, v.assigned[j], ruling, s, bytes32(r));
+            vm.prank(v.assigned[j]);
+            net.commitVote(id, commitment);
+        }
+        for (uint256 j; j < v.assigned.length; ++j) {
+            uint256 r = uint256(keccak256(abi.encode(seed, j)));
+            if ((r >> 16) % 6 == 0) continue;
+            (Ruling ruling, Severity s) = r % 5 == 0 ? (Ruling(r % 3), Severity((r >> 8) % 4)) : (common, lowered);
+            vm.prank(v.assigned[j]);
+            net.revealVote(id, ruling, s, bytes32(r));
+        }
+    }
+
+    function finalizeVote(uint256 i) external {
+        if (ids.length == 0) return;
+        bytes32 id = ids[i % ids.length];
+        SapperCheckerNet.VoteRound memory v = net.voteRound(id);
+        if (v.assigned.length == 0 || v.finalized) return;
+        if (block.timestamp <= v.revealEnd && v.revealed < v.assigned.length) return;
+        net.finalizeVote(id);
     }
 
     function resolve(uint256 i, uint8 severity, bool reject) external {
@@ -157,6 +216,8 @@ contract SettlementHandler is Test {
         bytes32 id = ids[i % ids.length];
         SapperSettlementGate.Finding memory f = gate.finding(id);
         if (f.status != SapperSettlementGate.Status.Disputed) return;
+        SapperSettlementGate.Dispute memory d = gate.disputeOf(id);
+        if (d.stage != SapperSettlementGate.DisputeStage.Fallback || block.timestamp > d.resolverDeadline) return;
         Severity s = Severity(bound(severity, 0, uint8(f.severity)));
         if (!reject && s < f.severity && block.timestamp >= pot.lockOf(id).expiry) return;
         vm.prank(roles.resolver);
@@ -196,6 +257,25 @@ contract SettlementHandler is Test {
         earningsWithdrawn += amount;
     }
 
+    function withdrawBonds(uint256 amount) external {
+        amount = bound(amount, 0, gate.bondCredit(roles.breaker));
+        vm.prank(roles.breaker);
+        gate.withdrawBondCredit(amount);
+        bondsWithdrawn += amount;
+    }
+
+    function collectBonds() external {
+        bondsCollected += gate.collectSlashedBonds();
+    }
+
+    function releaseBond(uint256 i) external {
+        if (ids.length == 0) return;
+        bytes32 id = ids[i % ids.length];
+        if (gate.bondOf(id, roles.breaker).status != SapperSettlementGate.BondStatus.Held) return;
+        if (pot.lockOf(id).status != ISapperBountyPot.LockStatus.Refunded) return;
+        gate.releaseBond(id);
+    }
+
     function warp(uint256 dt) external {
         vm.warp(block.timestamp + bound(dt, 0, 3 days));
     }
@@ -211,15 +291,26 @@ contract SettlementHandler is Test {
     function payeeCount() external view returns (uint256) {
         return payees.length;
     }
+
+    function checkerCount() external view returns (uint256) {
+        return checkers.length;
+    }
 }
 
 contract SapperSettlementInvariantTest is Fixture {
     SettlementHandler handler;
+    address netTreasury = makeAddr("netTreasury");
 
     function setUp() public override {
         super.setUp();
-        vm.prank(owner);
+        vm.startPrank(owner);
         net.setWindows(1 days, 1 days);
+        net.setTreasury(netTreasury);
+        gate.setBondTable(ISapperBountyPot.Table(500e6, 200e6, 50e6, 0));
+        vm.stopPrank();
+        for (uint256 i = 3; i < 10; ++i) {
+            checkers.push(_stake(string.concat("checker", vm.toString(i)), CHECKER_STAKE));
+        }
 
         address[] memory clients = new address[](3);
         address[] memory targets = new address[](3);
@@ -289,6 +380,55 @@ contract SapperSettlementInvariantTest is Fixture {
             }
             if (s == SapperSettlementGate.Status.Review || s == SapperSettlementGate.Status.Disputed) {
                 assertEq(uint8(l.severity), uint8(gate.finding(id).severity));
+            }
+        }
+    }
+
+    function invariant_bondsConserved() public view {
+        assertEq(gate.heldBonds() + gate.bondCredit(breaker) + handler.bondsWithdrawn() + gate.slashedBonds() + handler.bondsCollected(), handler.bonded());
+        assertEq(usdg.balanceOf(address(gate)), gate.heldBonds() + gate.bondCredit(breaker) + gate.slashedBonds());
+        uint256 held;
+        uint256 n = handler.idCount();
+        for (uint256 i; i < n; ++i) {
+            bytes32 id = handler.ids(i);
+            SapperSettlementGate.Bond memory b = gate.bondOf(id, breaker);
+            held += b.amount;
+            assertLe(b.amount, priceOf(b.terms, b.severity));
+            SapperSettlementGate.Status s = gate.status(id);
+            bool closed = s == SapperSettlementGate.Status.Settled || s == SapperSettlementGate.Status.Rejected
+                || s == SapperSettlementGate.Status.Expired;
+            if (closed) assertEq(b.amount, 0);
+            if (s == SapperSettlementGate.Status.Review || s == SapperSettlementGate.Status.Disputed) {
+                assertEq(uint8(b.severity), uint8(gate.finding(id).severity));
+            }
+        }
+        assertEq(held, gate.heldBonds());
+    }
+
+    function invariant_checkerStakeConserved() public view {
+        uint256 staked;
+        for (uint256 i; i < handler.checkerCount(); ++i) {
+            staked += net.checkerOf(handler.checkers(i)).stake;
+        }
+        assertEq(usdg.balanceOf(address(net)), staked);
+        assertEq(staked + usdg.balanceOf(netTreasury), handler.checkerCount() * CHECKER_STAKE);
+    }
+
+    function invariant_disputeStageMatchesStatus() public view {
+        uint256 n = handler.idCount();
+        for (uint256 i; i < n; ++i) {
+            bytes32 id = handler.ids(i);
+            SapperSettlementGate.DisputeStage stage = gate.disputeOf(id).stage;
+            bool live = gate.status(id) == SapperSettlementGate.Status.Disputed;
+            if (live) {
+                assertTrue(
+                    stage == SapperSettlementGate.DisputeStage.Voting || stage == SapperSettlementGate.DisputeStage.Fallback
+                );
+            }
+            SapperCheckerNet.VoteRound memory v = net.voteRound(id);
+            if (stage == SapperSettlementGate.DisputeStage.Voted) assertTrue(v.finalized && v.quorum);
+            if (live && stage == SapperSettlementGate.DisputeStage.Voting && v.finalized) {
+                assertGe(block.timestamp, pot.lockOf(id).expiry);
             }
         }
     }

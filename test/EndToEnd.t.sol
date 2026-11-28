@@ -26,8 +26,10 @@ contract EndToEndTest is Fixture {
         assertEq(usdg.balanceOf(protocol), 0);
         assertEq(usdg.balanceOf(address(pot)), 20_000e6);
 
+        _postBond(id, Severity.Critical);
         vm.prank(keeper);
         gate.claim(id, vault, chain, uint64(block.number), keccak256("bundle"), breaker, agentId, 0);
+        _drawRound(id);
         address[] memory assigned = net.round(id).assigned;
         assertEq(assigned.length, 3);
         assertEq(pot.lockedBalance(protocol), 12_000e6);

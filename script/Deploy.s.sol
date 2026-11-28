@@ -3,6 +3,11 @@ pragma solidity ^0.8.24;
 
 import {Script} from "forge-std/Script.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import {IdentityRegistryUpgradeable} from "../vendor/erc-8004/IdentityRegistryUpgradeable.sol";
+import {HardhatMinimalUUPS} from "../vendor/erc-8004/HardhatMinimalUUPS.sol";
 import {SapperScope} from "../src/SapperScope.sol";
 import {SapperBurnBuffer} from "../src/SapperBurnBuffer.sol";
 import {SapperBountyPot} from "../src/SapperBountyPot.sol";
@@ -10,12 +15,22 @@ import {SapperCheckerNet} from "../src/SapperCheckerNet.sol";
 import {SapperValidationRegistry} from "../src/SapperValidationRegistry.sol";
 import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
 import {SapperReceiptLog} from "../src/SapperReceiptLog.sol";
+import {SapperOperators} from "../src/SapperOperators.sol";
+import {Severity} from "../src/interfaces/ISapperBountyPot.sol";
 
-/// @notice Deploys the full set and writes deployments/<chainId>.json.
-/// Required env: USDG, TREASURY, KEEPER, GUARDIAN, RESOLVER, IDENTITY_REGISTRY.
-/// Optional env: CONTROL_ATTESTER (0 disables remote opt-in), STAKE_TOKEN (defaults to USDG),
-/// MIN_STAKE (atomic units, default 100e6), RATING_WINDOW (seconds, default 7 days, at most
-/// 30 days), OWNER (receives a two-step ownership offer).
+/// @notice Deploys the full set and writes deployments/<DEPLOYMENT_NAME or chain id>.json.
+/// Required env: SETTLEMENT_TOKEN, TREASURY, KEEPER, GUARDIAN, RESOLVER.
+/// Optional env: IDENTITY_REGISTRY (an existing ERC-8004 identity registry; unset deploys the standard's
+/// reference registry behind its UUPS proxy), CONTROL_ATTESTER (0 disables remote opt-in), STAKE_TOKEN
+/// (defaults to SETTLEMENT_TOKEN), MIN_STAKE (atomic units, default 100e6), RATING_WINDOW (seconds,
+/// default 7 days, at most 30 days), RESOLVER_WINDOW (seconds, default 3 days, at most 14 days), OWNER
+/// (receives a two-step ownership offer), DEPLOYMENT_NAME, OPEN_OPERATORS (true lets registered operators
+/// claim from the start; otherwise the owner opens them later with gate.setOperators), OPERATOR_SLASH_BPS
+/// (default 1000, at most 5000), OPERATOR_MAX_OPEN_CLAIMS (default 4), SAPPER_CHECKERS (comma-separated
+/// checker addresses to flag as Sapper-run; a contract its client has not opened draws only these, so a
+/// deployment without them cannot open a round on a closed contract). The checker net is deployed before
+/// the gate, whose constructor sets the claim bonds from the stake token's supply: deploy once that supply
+/// exists.
 contract Deploy is Script {
     struct Deployment {
         address deployer;
@@ -23,13 +38,16 @@ contract Deploy is Script {
         address burnBuffer;
         address pot;
         address checkerNet;
+        address identity;
+        address identityImplementation;
         address validation;
         address gate;
         address receiptLog;
+        address operators;
     }
 
     struct Config {
-        address usdg;
+        address settlementToken;
         address treasury;
         address keeper;
         address guardian;
@@ -39,17 +57,37 @@ contract Deploy is Script {
         address stakeToken;
         uint256 minStake;
         uint64 ratingWindow;
+        uint64 resolverWindow;
         address owner;
+        bool openOperators;
+        uint256 operatorSlashBps;
+        uint256 operatorMaxOpenClaims;
+        address[] sapperCheckers;
     }
 
-    function run() external returns (Deployment memory d) {
+    function run() external returns (Deployment memory) {
+        return deploy(vm.envOr("DEPLOYMENT_NAME", string("")));
+    }
+
+    /// @param name Output file name under deployments/; empty means the chain id.
+    function deploy(string memory name) public returns (Deployment memory d) {
         Config memory c = _config();
+        // On Arbitrum Orbit chains the script sees the chain's own block number, which is what Scout
+        // indexes by, while block.number inside contracts is the parent chain's. Taken before the first
+        // transaction, it is a safe start block.
+        uint256 startBlock = block.number;
 
         vm.startBroadcast();
         (, d.deployer,) = vm.readCallers();
+        c = _prepare(c);
+        if (c.owner == address(0)) c.owner = d.deployer;
+        if (c.guardian == address(0)) c.guardian = d.deployer;
+        if (c.resolver == address(0)) c.resolver = d.deployer;
+        if (c.identity == address(0)) (c.identity, d.identityImplementation) = _deployIdentity(c.owner);
+        d.identity = c.identity;
         d.scope = address(new SapperScope(d.deployer, c.attester));
         d.burnBuffer = address(new SapperBurnBuffer(d.deployer));
-        d.pot = address(new SapperBountyPot(c.usdg, c.treasury, d.burnBuffer, d.deployer));
+        d.pot = address(new SapperBountyPot(c.settlementToken, c.treasury, d.burnBuffer, d.deployer));
         d.checkerNet = address(new SapperCheckerNet(c.stakeToken, c.treasury, c.minStake, d.deployer));
         d.validation = address(new SapperValidationRegistry(c.identity));
         d.gate = address(
@@ -58,42 +96,83 @@ contract Deploy is Script {
             )
         );
         d.receiptLog = address(new SapperReceiptLog(d.deployer, c.keeper));
+        d.operators = address(new SapperOperators(d.gate, d.deployer));
         SapperBountyPot(d.pot).setGate(d.gate);
         SapperCheckerNet(d.checkerNet).setGate(d.gate);
         if (c.ratingWindow != 0) SapperSettlementGate(d.gate).setRatingWindow(c.ratingWindow);
+        if (c.resolverWindow != 0) SapperSettlementGate(d.gate).setResolverWindow(c.resolverWindow);
+        if (c.operatorSlashBps != 1_000) SapperOperators(d.operators).setSlashBps(uint16(c.operatorSlashBps));
+        if (c.operatorMaxOpenClaims != 4) {
+            SapperOperators(d.operators).setMaxOpenClaims(uint32(c.operatorMaxOpenClaims));
+        }
+        if (c.openOperators) SapperSettlementGate(d.gate).setOperators(d.operators);
+        for (uint256 i; i < c.sapperCheckers.length; ++i) {
+            SapperCheckerNet(d.checkerNet).setSapperRun(c.sapperCheckers[i], true);
+        }
 
-        if (c.owner != address(0) && c.owner != d.deployer) {
-            address[6] memory owned = [d.scope, d.burnBuffer, d.pot, d.checkerNet, d.gate, d.receiptLog];
+        if (c.owner != d.deployer) {
+            address[7] memory owned =
+                [d.scope, d.burnBuffer, d.pot, d.checkerNet, d.gate, d.receiptLog, d.operators];
             for (uint256 i; i < owned.length; ++i) {
                 Ownable2Step(owned[i]).transferOwnership(c.owner);
             }
         }
         vm.stopBroadcast();
 
-        _write(c, d);
+        _write(c, d, startBlock, bytes(name).length == 0 ? vm.toString(block.chainid) : name);
     }
 
-    function _config() private view returns (Config memory c) {
-        c.usdg = vm.envAddress("USDG");
+    function _config() internal view virtual returns (Config memory c) {
+        c.settlementToken = vm.envAddress("SETTLEMENT_TOKEN");
         c.treasury = vm.envAddress("TREASURY");
         c.keeper = vm.envAddress("KEEPER");
         c.guardian = vm.envAddress("GUARDIAN");
         c.resolver = vm.envAddress("RESOLVER");
-        c.identity = vm.envAddress("IDENTITY_REGISTRY");
+        c.identity = vm.envOr("IDENTITY_REGISTRY", address(0));
         c.attester = vm.envOr("CONTROL_ATTESTER", address(0));
-        c.stakeToken = vm.envOr("STAKE_TOKEN", c.usdg);
+        c.stakeToken = vm.envOr("STAKE_TOKEN", c.settlementToken);
         c.minStake = vm.envOr("MIN_STAKE", uint256(100e6));
         c.ratingWindow = uint64(vm.envOr("RATING_WINDOW", uint256(0)));
+        c.resolverWindow = uint64(vm.envOr("RESOLVER_WINDOW", uint256(0)));
         c.owner = vm.envOr("OWNER", address(0));
+        _operatorConfig(c);
     }
 
-    function _write(Config memory c, Deployment memory d) private {
+    function _operatorConfig(Config memory c) internal view virtual {
+        c.openOperators = vm.envOr("OPEN_OPERATORS", false);
+        c.operatorSlashBps = vm.envOr("OPERATOR_SLASH_BPS", uint256(1_000));
+        c.operatorMaxOpenClaims = vm.envOr("OPERATOR_MAX_OPEN_CLAIMS", uint256(4));
+        c.sapperCheckers = vm.envOr("SAPPER_CHECKERS", ",", new address[](0));
+    }
+
+    /// @dev Runs inside the broadcast, before the suite, for settings that need transactions of their own.
+    function _prepare(Config memory c) internal virtual returns (Config memory) {
+        return c;
+    }
+
+    /// @dev The reference registry is initialised in two steps (proxy -> minimal UUPS -> registry) so the
+    /// registry's `initialize` runs under an owner, as in the standard's own deployments. A fresh registry
+    /// numbers agents from 0, which the settlement gate reads as "no agent", so the deployer takes id 0.
+    function _deployIdentity(address owner) private returns (address proxy, address implementation) {
+        implementation = address(new IdentityRegistryUpgradeable());
+        proxy = address(
+            new ERC1967Proxy(
+                address(new HardhatMinimalUUPS()), abi.encodeCall(HardhatMinimalUUPS.initialize, (address(0)))
+            )
+        );
+        UUPSUpgradeable(proxy)
+            .upgradeToAndCall(implementation, abi.encodeCall(IdentityRegistryUpgradeable.initialize, ()));
+        IdentityRegistryUpgradeable(proxy).register();
+        if (owner != OwnableUpgradeable(proxy).owner()) OwnableUpgradeable(proxy).transferOwnership(owner);
+    }
+
+    function _write(Config memory c, Deployment memory d, uint256 startBlock, string memory name) private {
         string memory k = "deployment";
         vm.serializeUint(k, "chainId", block.chainid);
-        vm.serializeUint(k, "block", block.number);
+        vm.serializeUint(k, "startBlock", startBlock);
         vm.serializeAddress(k, "deployer", d.deployer);
-        vm.serializeAddress(k, "pendingOwner", c.owner);
-        vm.serializeAddress(k, "usdg", c.usdg);
+        vm.serializeAddress(k, "pendingOwner", c.owner == d.deployer ? address(0) : c.owner);
+        vm.serializeAddress(k, "asset", c.settlementToken);
         vm.serializeAddress(k, "stakeToken", c.stakeToken);
         vm.serializeUint(k, "minStake", c.minStake);
         vm.serializeAddress(k, "treasury", c.treasury);
@@ -101,11 +180,18 @@ contract Deploy is Script {
         vm.serializeAddress(k, "guardian", c.guardian);
         vm.serializeAddress(k, "disputeResolver", c.resolver);
         vm.serializeAddress(k, "controlAttester", c.attester);
-        vm.serializeAddress(k, "identityRegistry", c.identity);
+        vm.serializeAddress(k, "identityRegistry", d.identity);
+        if (d.identityImplementation != address(0)) {
+            vm.serializeAddress(k, "identityImplementation", d.identityImplementation);
+        }
         SapperSettlementGate gate = SapperSettlementGate(d.gate);
         vm.serializeUint(k, "ratingWindow", gate.ratingWindow());
         vm.serializeUint(k, "reviewWindow", gate.reviewWindow());
         vm.serializeUint(k, "settleGrace", gate.settleGrace());
+        vm.serializeUint(k, "resolverWindow", gate.resolverWindow());
+        _writeBonds(k, gate);
+        _writeOperators(k, gate, SapperOperators(d.operators));
+        vm.serializeAddress(k, "sapperCheckers", c.sapperCheckers);
         vm.serializeAddress(k, "SapperScope", d.scope);
         vm.serializeAddress(k, "SapperBurnBuffer", d.burnBuffer);
         vm.serializeAddress(k, "SapperBountyPot", d.pot);
@@ -115,6 +201,21 @@ contract Deploy is Script {
         string memory json = vm.serializeAddress(k, "SapperReceiptLog", d.receiptLog);
         string memory dir = string.concat(vm.projectRoot(), "/deployments");
         vm.createDir(dir, true);
-        vm.writeJson(json, string.concat(dir, "/", vm.toString(block.chainid), ".json"));
+        vm.writeJson(json, string.concat(dir, "/", name, ".json"));
+    }
+
+    function _writeOperators(string memory k, SapperSettlementGate gate, SapperOperators operators) private {
+        vm.serializeAddress(k, "SapperOperators", address(operators));
+        vm.serializeBool(k, "operatorsOpen", gate.operators() == address(operators));
+        vm.serializeUint(k, "operatorSlashBps", operators.slashBps());
+        vm.serializeUint(k, "operatorMaxOpenClaims", operators.maxOpenClaims());
+    }
+
+    function _writeBonds(string memory k, SapperSettlementGate gate) private {
+        vm.serializeAddress(k, "bondToken", address(gate.bondToken()));
+        vm.serializeUint(k, "bondCritical", gate.bondFor(Severity.Critical));
+        vm.serializeUint(k, "bondHigh", gate.bondFor(Severity.High));
+        vm.serializeUint(k, "bondMedium", gate.bondFor(Severity.Medium));
+        vm.serializeUint(k, "bondLow", gate.bondFor(Severity.Low));
     }
 }

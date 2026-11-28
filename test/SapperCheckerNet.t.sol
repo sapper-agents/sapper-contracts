@@ -18,6 +18,9 @@ contract SapperCheckerNetTest is Test {
     bytes32 constant H = keccak256("result");
     bytes32 constant F = keccak256("finding");
 
+    /// When set, the hash the next draw's seed block is given.
+    bytes32 seedHash;
+
     function setUp() public {
         usdg = new MockUSDG();
         gate = new MockGate();
@@ -56,9 +59,9 @@ contract SapperCheckerNetTest is Test {
     function testFuzz_breakerOperatorNeverDrawn(bytes32 findingId, uint64 blockNumber, bytes32 hash, uint8 size)
         public
     {
-        blockNumber = uint64(bound(blockNumber, 2, type(uint64).max));
+        blockNumber = uint64(bound(blockNumber, 2, type(uint64).max - 1));
         vm.roll(blockNumber);
-        vm.setBlockhash(blockNumber - 1, hash);
+        seedHash = hash;
         uint8 n = uint8(bound(size, 3, 5));
         _checkers(n);
         _stakeAs(breaker, STAKE);
@@ -98,7 +101,7 @@ contract SapperCheckerNetTest is Test {
         vm.expectRevert(abi.encodeWithSelector(SapperCheckerNet.BadRoundSize.selector, 6));
         _open(F, 6);
         vm.expectRevert(SapperCheckerNet.NotGate.selector);
-        net.openRound(F, 3, new address[](0));
+        net.openRound(F, 3, new address[](0), false);
         _open(F, 3);
         vm.expectRevert(abi.encodeWithSelector(SapperCheckerNet.RoundExists.selector, F));
         _open(F, 3);
@@ -395,13 +398,25 @@ contract SapperCheckerNetTest is Test {
     }
 
     function _open(bytes32 id, uint8 n) internal returns (address[] memory) {
-        return gate.open(id, n, new address[](0));
+        gate.open(id, n, new address[](0));
+        return _drawn(id);
     }
 
     function _openExcluding(bytes32 id, uint8 n, address who) internal returns (address[] memory) {
         address[] memory exclude = new address[](1);
         exclude[0] = who;
-        return gate.open(id, n, exclude);
+        gate.open(id, n, exclude);
+        return _drawn(id);
+    }
+
+    /// Makes a requested round's draw in the next block. Does nothing when the request reverted.
+    function _drawn(bytes32 id) internal returns (address[] memory) {
+        if (net.pendingRound(id).seedBlock != 0) {
+            vm.roll(block.number + 1);
+            if (seedHash != 0) vm.setBlockhash(block.number - 1, seedHash);
+            net.draw(id);
+        }
+        return net.round(id).assigned;
     }
 
     function _salt(address c) internal pure returns (bytes32) {

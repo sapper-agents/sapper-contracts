@@ -25,7 +25,7 @@ interface ISapperBountyPot {
     }
 
     /// @dev `terms` is the client's table at claim time; every later price is read from it, never the live table.
-    /// `severity` is Critical while the lock is provisional and the rated severity afterwards.
+    /// `severity` is the claimant's bonded tier while the lock is provisional and the rated severity afterwards.
     struct Lock {
         address client;
         uint64 expiry;
@@ -42,6 +42,7 @@ interface ISapperBountyPot {
     function earningsOf(address payee) external view returns (uint256);
     function lockOf(bytes32 findingId) external view returns (Lock memory);
     function table(address client) external view returns (Table memory);
+    function treasury() external view returns (address);
 }
 
 function priceOf(ISapperBountyPot.Table memory t, Severity s) pure returns (uint256) {

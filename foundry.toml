@@ -21,6 +21,7 @@ fail_on_revert = true
 [dependencies]
 "@openzeppelin-contracts" = "5.4.0"
 forge-std = "1.11.0"
+"@openzeppelin-contracts-upgradeable" = "5.4.0"
 
 [lint]
 lint_on_build = false

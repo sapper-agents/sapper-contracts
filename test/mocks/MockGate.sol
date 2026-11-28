@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {ISapperSettlementGate} from "../../src/interfaces/ISapperSettlementGate.sol";
 import {ISapperBountyPot, Severity} from "../../src/interfaces/ISapperBountyPot.sol";
-import {ISapperCheckerNet} from "../../src/interfaces/ISapperCheckerNet.sol";
+import {ISapperCheckerNet, Ruling} from "../../src/interfaces/ISapperCheckerNet.sol";
 
 contract MockGate is ISapperSettlementGate {
     struct Payees {
@@ -15,6 +15,7 @@ contract MockGate is ISapperSettlementGate {
     ISapperBountyPot public pot;
     ISapperCheckerNet public checkerNet;
     bool public revertOnExpired;
+    bool public restrict;
 
     mapping(bytes32 => bool) public isSettleable;
     mapping(bytes32 => uint256) public settledCalls;
@@ -23,6 +24,14 @@ contract MockGate is ISapperSettlementGate {
     mapping(bytes32 => bool) public confirmedOf;
     mapping(bytes32 => bytes32) public resultOf;
     mapping(bytes32 => Payees) private _payees;
+    mapping(bytes32 => VoteCall) public voteCalls;
+
+    struct VoteCall {
+        uint256 calls;
+        bool quorum;
+        Ruling ruling;
+        Severity severity;
+    }
 
     function setPot(ISapperBountyPot pot_) external {
         pot = pot_;
@@ -44,8 +53,19 @@ contract MockGate is ISapperSettlementGate {
         return pot.releaseLock(id);
     }
 
-    function open(bytes32 id, uint8 n, address[] calldata exclude) external returns (address[] memory) {
-        return checkerNet.openRound(id, n, exclude);
+    function setRestrict(bool v) external {
+        restrict = v;
+    }
+
+    function open(bytes32 id, uint8 n, address[] calldata exclude) external {
+        checkerNet.openRound(id, n, exclude, restrict);
+    }
+
+    function vote(bytes32 id, Severity rated, Ruling claim, Severity claimed, address[] calldata exclude)
+        external
+        returns (bool)
+    {
+        return checkerNet.openVote(id, rated, claim, claimed, exclude);
     }
 
     function setSettleable(bytes32 id, bool v) external {
@@ -75,6 +95,14 @@ contract MockGate is ISapperSettlementGate {
         consensusCalls[id]++;
         confirmedOf[id] = confirmed;
         resultOf[id] = resultHash;
+    }
+
+    function onDisputeVote(bytes32 id, bool quorum, Ruling ruling, Severity severity) external {
+        VoteCall storage v = voteCalls[id];
+        v.calls++;
+        v.quorum = quorum;
+        v.ruling = ruling;
+        v.severity = severity;
     }
 
     function onSettled(bytes32 id) external {

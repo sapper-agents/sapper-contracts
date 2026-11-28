@@ -3,3 +3,10 @@ out/
 cache/
 broadcast/
 deployments/31337.json
+deployments/*-test.json
+deployments/*-rehearsal.json
+deployments/*-rehearsal.*.json
+deployments/31337.boost.json
+deployments/31337.fix-bond.json
+deployments/rehearsal.*.json
+deployments/31337.jobs.json

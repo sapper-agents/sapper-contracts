@@ -2,20 +2,35 @@
 pragma solidity ^0.8.24;
 
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ISapperScope} from "./interfaces/ISapperScope.sol";
-import {ISapperBountyPot, Severity} from "./interfaces/ISapperBountyPot.sol";
-import {ISapperCheckerNet} from "./interfaces/ISapperCheckerNet.sol";
+import {ISapperBountyPot, Severity, priceOf} from "./interfaces/ISapperBountyPot.sol";
+import {ISapperCheckerNet, Ruling} from "./interfaces/ISapperCheckerNet.sol";
 import {ISapperSettlementGate} from "./interfaces/ISapperSettlementGate.sol";
+import {ISapperOperators} from "./interfaces/ISapperOperators.sol";
 import {IERC8004Validation} from "./interfaces/IERC8004.sol";
+
+interface IBoostCheckpoint {
+    function checkpoint(bytes32 findingId) external;
+}
 
 /// @notice Finding lifecycle and the only writer into the bounty pot and the checker net.
 /// @dev Claimed -> Confirmed | Rejected (checker consensus) -> Review | Rejected (rate, duplicate)
-/// -> Disputed -> Review | Rejected (resolve) -> Settled (pot). Any open status ends Expired when
-/// the pot refunds an expired lock. A claim locks the client's Critical price provisionally until
-/// `ratingWindow` ends; rejection releases it and rating can only lower it. The guardian can pause
-/// new claims only; nothing here can stop a client's withdrawal or an expiry refund.
-contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
+/// -> Disputed -> Review | Rejected (checker vote, or the resolver when the vote has no quorum)
+/// -> Settled (pot). Any open status ends Expired when the pot refunds an expired lock. A claim
+/// needs the Breaker's bond for the severity it claims and locks the client's price for that
+/// severity provisionally until `ratingWindow` ends; rejection releases it and rating can only
+/// lower it. The guardian can pause new claims only; nothing here can stop a client's withdrawal
+/// or an expiry refund, and neither an open vote nor an outstanding bond holds either.
+/// Bonds are held here in the checker net's stake token and only ever credited, never pushed,
+/// from a lifecycle step, so no bond transfer can block one.
+contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
     enum Status {
         None,
         Claimed,
@@ -44,9 +59,41 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         uint16[] workerBps;
     }
 
+    /// @dev Voting until the checker vote closes. Fallback when fewer than three checkers were
+    /// eligible or revealed: only then may the resolver act, until `resolverDeadline`. Voted and
+    /// Resolved record who closed it.
+    enum DisputeStage {
+        None,
+        Voting,
+        Fallback,
+        Voted,
+        Resolved
+    }
+
     struct Dispute {
         Severity proposedSeverity;
+        DisputeStage stage;
+        uint64 resolverDeadline;
         bytes32 duplicateOf;
+        bytes32 evidenceHash;
+    }
+
+    enum BondStatus {
+        None,
+        Posted,
+        Held,
+        Closed
+    }
+
+    /// @dev One operator's bond on one finding. `terms` freezes the tier table at posting, so a
+    /// later table change never moves an existing bond. `amount` is what is still held: it only
+    /// falls, to the lowered tier's bond, until the finding closes and the rest is returned.
+    struct Bond {
+        address operator;
+        Severity severity;
+        BondStatus status;
+        uint128 amount;
+        ISapperBountyPot.Table terms;
     }
 
     uint256 public constant BPS = 10_000;
@@ -57,20 +104,28 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
     uint64 public constant MAX_RATING_WINDOW = 30 days;
     uint64 public constant MAX_REVIEW_WINDOW = 30 days;
     uint64 public constant MAX_SETTLE_GRACE = 60 days;
+    uint64 public constant MAX_RESOLVER_WINDOW = 14 days;
 
     ISapperScope public immutable scope;
     ISapperBountyPot public immutable pot;
     ISapperCheckerNet public immutable checkerNet;
     IERC8004Validation public immutable validation;
+    IERC20 public immutable bondToken;
 
     address public keeper;
+    /// @dev The operator registry: the one caller besides the keeper that may claim, and where each
+    /// client opens its contracts to outside operators. Zero closes both.
+    address public operators;
     address public guardian;
     address public disputeResolver;
     bool public claimsPaused;
     uint64 public ratingWindow = 7 days;
     uint64 public reviewWindow = 72 hours;
     uint64 public settleGrace = 14 days;
+    uint64 public resolverWindow = 3 days;
     string public validationBaseURI;
+    /// @notice Optional. When set, every claim checkpoints the contract's boost in the same transaction.
+    address public boost;
 
     /// @dev keccak(client, target, chainId, rootCauseHash) => the finding that first confirmed it.
     mapping(bytes32 => bytes32) public rootCauseFinding;
@@ -80,6 +135,15 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
 
     mapping(bytes32 => Finding) private _findings;
     mapping(bytes32 => Dispute) private _disputes;
+    mapping(bytes32 => mapping(address => Bond)) private _bonds;
+
+    ISapperBountyPot.Table private _bondTable;
+    /// @dev Returned bonds, withdrawable by their operator.
+    mapping(address => uint256) public bondCredit;
+    /// @dev Slashed bonds not yet sent to the pot's treasury.
+    uint256 public slashedBonds;
+    /// @dev Every bond posted and not yet returned or slashed.
+    uint256 public heldBonds;
 
     event FindingClaimed(
         bytes32 indexed findingId,
@@ -96,19 +160,32 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         bytes32 indexed findingId, Severity severity, bytes32 rootCauseHash, uint256 locked, uint64 reviewEndsAt
     );
     event DuplicateRejected(bytes32 indexed findingId, bytes32 indexed original, bytes32 rootCauseHash);
-    event FindingDisputed(bytes32 indexed findingId, Severity proposedSeverity, bytes32 duplicateOf);
+    event FindingDisputed(
+        bytes32 indexed findingId, Severity proposedSeverity, bytes32 duplicateOf, bytes32 evidenceHash
+    );
+    event DisputeEscalated(bytes32 indexed findingId, uint64 resolverDeadline);
+    event DisputeVoted(bytes32 indexed findingId, Ruling ruling, Severity severity);
     event DisputeResolved(bytes32 indexed findingId, Severity severity, bool rejected, uint256 locked);
     event FindingClosed(bytes32 indexed findingId, Status status);
     event ValidationPosted(bytes32 indexed findingId, uint256 indexed agentId, bytes32 requestHash);
     event ValidationSkipped(bytes32 indexed findingId, uint256 indexed agentId);
     event KeeperSet(address keeper);
+    event OperatorsSet(address operators);
     event GuardianSet(address guardian);
     event DisputeResolverSet(address resolver);
     event ClaimsPausedSet(bool paused);
     event RatingWindowSet(uint64 ratingWindow);
     event ReviewWindowSet(uint64 reviewWindow);
     event SettleGraceSet(uint64 settleGrace);
+    event ResolverWindowSet(uint64 resolverWindow);
     event ValidationBaseURISet(string uri);
+    event BoostSet(address boost);
+    event BondPosted(bytes32 indexed findingId, address indexed operator, Severity severity, uint256 amount);
+    event BondReturned(bytes32 indexed findingId, address indexed operator, uint256 amount);
+    event BondSlashed(bytes32 indexed findingId, address indexed operator, uint256 amount, uint256 remaining);
+    event BondCreditWithdrawn(address indexed operator, uint256 amount);
+    event SlashedBondsCollected(address indexed treasury, uint256 amount);
+    event BondTableSet(uint128 crit, uint128 high, uint128 med, uint128 low);
 
     error ZeroAddress();
     error ZeroFinding();
@@ -127,7 +204,16 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
     error BadSplit();
     error ReviewClosed(uint64 reviewEndsAt);
     error CannotRaiseSeverity();
+    error NothingToDispute();
+    error NoEvidence();
+    error NotEscalated(bytes32 findingId);
+    error ResolverWindowClosed(uint64 resolverDeadline);
     error BadConfig();
+    error NoBond(bytes32 findingId, address operator);
+    error BondExists(bytes32 findingId, address operator);
+    error BondNotPosted(bytes32 findingId);
+    error BondNotRefunded(bytes32 findingId);
+    error InsufficientBondCredit(uint256 credit, uint256 requested);
 
     modifier onlyKeeper() {
         if (msg.sender != keeper) revert NotKeeper();
@@ -157,6 +243,13 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         pot = ISapperBountyPot(pot_);
         checkerNet = ISapperCheckerNet(checkerNet_);
         validation = IERC8004Validation(validation_);
+        bondToken = checkerNet.stakeToken();
+        uint256 supply = bondToken.totalSupply();
+        _setBondTable(
+            ISapperBountyPot.Table(
+                SafeCast.toUint128(supply * 5 / 10_000), SafeCast.toUint128(supply * 2 / 10_000), SafeCast.toUint128(supply * 5 / 100_000), 0
+            )
+        );
         keeper = keeper_;
         guardian = guardian_;
         disputeResolver = resolver_;
@@ -165,9 +258,63 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         emit DisputeResolverSet(resolver_);
     }
 
-    /// @notice Opens a checker round and locks the client's Critical price, capped by its unlocked
-    /// balance, until `ratingWindow` ends. An unrated claim is refundable by anyone after that.
-    /// @param tier Size tier picked by the keeper: 0, 1, 2 draw 3, 4, 5 checkers.
+    /// @notice Posts the caller's bond for a claim it is about to make on `findingId` at `claimed`
+    /// severity, priced from the tier table in force now. Only a bond posted by the claim's
+    /// Breaker operator lets the keeper claim, and the claimed severity caps what the finding pays.
+    function postBond(bytes32 findingId, Severity claimed) external nonReentrant {
+        if (findingId == 0) revert ZeroFinding();
+        if (_findings[findingId].status != Status.None) revert FindingExists(findingId);
+        Bond storage b = _bonds[findingId][msg.sender];
+        if (b.status != BondStatus.None) revert BondExists(findingId, msg.sender);
+        ISapperBountyPot.Table memory terms = _bondTable;
+        uint256 amount = priceOf(terms, claimed);
+        b.operator = msg.sender;
+        b.severity = claimed;
+        b.status = BondStatus.Posted;
+        b.amount = uint128(amount);
+        b.terms = terms;
+        heldBonds += amount;
+        if (amount != 0) bondToken.safeTransferFrom(msg.sender, address(this), amount);
+        emit BondPosted(findingId, msg.sender, claimed, amount);
+    }
+
+    /// @notice Takes back a bond no claim has used. Credits it to the operator's withdrawable balance.
+    function cancelBond(bytes32 findingId) external {
+        Bond storage b = _bonds[findingId][msg.sender];
+        if (b.status != BondStatus.Posted) revert BondNotPosted(findingId);
+        _returnBond(findingId, b);
+    }
+
+    /// @notice Returns a held bond whose lock the pot refunded at expiry, for the rare refund that
+    /// could not reach this gate. Anyone may call it.
+    function releaseBond(bytes32 findingId) external {
+        Bond storage b = _bonds[findingId][_findings[findingId].breakerOperator];
+        if (b.status != BondStatus.Held) revert BondNotPosted(findingId);
+        if (pot.lockOf(findingId).status != ISapperBountyPot.LockStatus.Refunded) revert BondNotRefunded(findingId);
+        _returnBond(findingId, b);
+    }
+
+    function withdrawBondCredit(uint256 amount) external nonReentrant {
+        uint256 credit = bondCredit[msg.sender];
+        if (amount > credit) revert InsufficientBondCredit(credit, amount);
+        bondCredit[msg.sender] = credit - amount;
+        bondToken.safeTransfer(msg.sender, amount);
+        emit BondCreditWithdrawn(msg.sender, amount);
+    }
+
+    /// @notice Sends every slashed bond to the pot's treasury. Anyone may call it.
+    function collectSlashedBonds() external nonReentrant returns (uint256 amount) {
+        amount = slashedBonds;
+        slashedBonds = 0;
+        address to = pot.treasury();
+        bondToken.safeTransfer(to, amount);
+        emit SlashedBondsCollected(to, amount);
+    }
+
+    /// @notice Requests a checker round and locks the client's price for the bonded severity, capped by
+    /// its unlocked balance, until `ratingWindow` ends. An unrated claim is refundable by anyone
+    /// after that, and its bond returns to the Breaker at the same moment.
+    /// @param tier Size tier: 0, 1, 2 draw 3, 4, 5 checkers.
     function claim(
         bytes32 findingId,
         address target,
@@ -177,7 +324,8 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         address breakerOperator,
         uint256 agentId,
         uint8 tier
-    ) external onlyKeeper {
+    ) external {
+        if (msg.sender != keeper && msg.sender != operators) revert NotKeeper();
         if (claimsPaused) revert ClaimsArePaused();
         if (findingId == 0) revert ZeroFinding();
         if (breakerOperator == address(0)) revert ZeroAddress();
@@ -195,16 +343,22 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         f.agentId = agentId;
         f.bundleHash = bundleHash;
         f.status = Status.Claimed;
+        Severity claimed = _holdBond(findingId, breakerOperator);
 
-        address[] memory exclude = new address[](1);
-        exclude[0] = breakerOperator;
-        checkerNet.openRound(findingId, BASE_CHECKERS + tier, exclude);
-        pot.lockForFinding(findingId, e.client, uint64(block.timestamp) + ratingWindow);
+        _requestRound(findingId, target, chainId, breakerOperator, tier);
+        uint64 expiry = uint64(block.timestamp) + ratingWindow;
+        pot.lockForFinding(findingId, e.client, expiry);
+        if (claimed != Severity.Critical) pot.adjustLock(findingId, claimed, expiry);
         emit FindingClaimed(findingId, target, e.client, chainId, forkBlock, bundleHash, breakerOperator, agentId);
+        // The boost follows the claim but can never stop one.
+        if (boost != address(0)) {
+            try IBoostCheckpoint(boost).checkpoint(findingId) {} catch {}
+        }
     }
 
     /// @dev Never reverts for a finding the pot already refunded, so the checker net can always
-    /// finalize its round and release its checkers.
+    /// finalize its round and release its checkers. A majority that failed the replay slashes the
+    /// bond; a round with no majority decided nothing about the claim and returns it.
     function onCheckerConsensus(bytes32 findingId, bool confirmed, bytes32 resultHash) external {
         if (msg.sender != address(checkerNet)) revert NotCheckerNet();
         emit CheckerConsensus(findingId, confirmed, resultHash);
@@ -217,6 +371,9 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         }
         f.status = Status.Rejected;
         pot.releaseLock(findingId);
+        Bond storage b = _bonds[findingId][f.breakerOperator];
+        if (checkerNet.consensusCheckers(findingId).length == 0) _returnBond(findingId, b);
+        else _slashBond(findingId, b, 0);
     }
 
     function rate(
@@ -233,13 +390,17 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
 
         bytes32 key = _rootKey(f, rootCauseHash);
         bytes32 original = rootCauseFinding[key];
+        Bond storage b = _bonds[findingId][f.breakerOperator];
         if (original != 0) {
             f.status = Status.Rejected;
             pot.releaseLock(findingId);
+            _slashBond(findingId, b, 0);
             emit DuplicateRejected(findingId, original, rootCauseHash);
             return;
         }
         rootCauseFinding[key] = findingId;
+        if (severity > b.severity) severity = b.severity;
+        else _lowerBond(findingId, b, severity);
 
         uint64 reviewEndsAt = uint64(block.timestamp) + reviewWindow;
         f.severity = severity;
@@ -251,44 +412,77 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         emit FindingRated(findingId, severity, rootCauseHash, locked, reviewEndsAt);
     }
 
-    function dispute(bytes32 findingId, Severity proposedSeverity, bytes32 duplicateOf) external {
+    /// @notice The client contests a rated finding during its review window: a lower severity, or a
+    /// known issue when `duplicateOf` is set. Staked checkers who neither replayed the finding nor
+    /// work on it vote on the claim. With fewer than three eligible, the resolver decides instead.
+    /// @param evidenceHash Commits to what the client submitted in support of the claim.
+    function dispute(bytes32 findingId, Severity proposedSeverity, bytes32 duplicateOf, bytes32 evidenceHash)
+        external
+    {
         Finding storage f = _expect(findingId, Status.Review);
         if (msg.sender != f.client) revert NotClient();
         if (block.timestamp >= f.reviewEndsAt) revert ReviewClosed(f.reviewEndsAt);
+        if (evidenceHash == 0) revert NoEvidence();
+        Ruling kind = duplicateOf == 0 ? Ruling.Lower : Ruling.Duplicate;
+        if (kind == Ruling.Lower && proposedSeverity >= f.severity) revert NothingToDispute();
+
         f.status = Status.Disputed;
-        _disputes[findingId] = Dispute(proposedSeverity, duplicateOf);
-        emit FindingDisputed(findingId, proposedSeverity, duplicateOf);
+        Dispute storage d = _disputes[findingId];
+        d.proposedSeverity = proposedSeverity;
+        d.duplicateOf = duplicateOf;
+        d.evidenceHash = evidenceHash;
+        emit FindingDisputed(findingId, proposedSeverity, duplicateOf, evidenceHash);
+
+        address[] memory exclude = new address[](f.workers.length + 1);
+        exclude[0] = f.breakerOperator;
+        for (uint256 i; i < f.workers.length; ++i) {
+            exclude[i + 1] = f.workers[i];
+        }
+        if (checkerNet.openVote(findingId, f.severity, kind, proposedSeverity, exclude)) {
+            d.stage = DisputeStage.Voting;
+        } else {
+            _escalate(findingId, d);
+        }
     }
 
-    /// @notice Settles a dispute. A re-rate can only lower severity; the new amount is priced
-    /// against the table frozen at claim time and capped by what is locked.
+    /// @notice Applies a closed checker vote. A re-rate is priced against the table frozen at claim
+    /// time and only lowers the lock; a duplicate releases all of it.
+    /// @dev Never reverts, so the checker net can always finalize the vote and release its
+    /// checkers. A lock at or past its expiry belongs to the client's refund and is left alone.
+    function onDisputeVote(bytes32 findingId, bool quorum, Ruling ruling, Severity severity) external {
+        if (msg.sender != address(checkerNet)) revert NotCheckerNet();
+        Finding storage f = _findings[findingId];
+        Dispute storage d = _disputes[findingId];
+        if (f.status != Status.Disputed || d.stage != DisputeStage.Voting) return;
+        if (!quorum) {
+            _escalate(findingId, d);
+            return;
+        }
+        ISapperBountyPot.Lock memory l = pot.lockOf(findingId);
+        if (block.timestamp >= l.expiry) return;
+        d.stage = DisputeStage.Voted;
+        emit DisputeVoted(findingId, ruling, severity);
+        _close(findingId, f, ruling == Ruling.Duplicate, ruling == Ruling.Keep ? f.severity : severity, l);
+    }
+
+    /// @notice Fallback for a dispute the checkers could not decide. Open only after the vote found
+    /// no quorum, until `resolverDeadline`; after that the lock runs to its expiry and returns to
+    /// the client. A re-rate can only lower severity, priced as a vote's would be.
     function resolve(bytes32 findingId, Severity finalSeverity, bool reject) external {
         if (msg.sender != disputeResolver) revert NotResolver();
         Finding storage f = _expect(findingId, Status.Disputed);
-
-        if (reject) {
-            f.status = Status.Rejected;
-            delete rootCauseFinding[_rootKey(f, f.rootCauseHash)];
-            pot.releaseLock(findingId);
-            emit DisputeResolved(findingId, f.severity, true, 0);
-            return;
-        }
-
-        if (finalSeverity > f.severity) revert CannotRaiseSeverity();
-        ISapperBountyPot.Lock memory l = pot.lockOf(findingId);
-        uint256 amount = l.amount;
-        if (finalSeverity < f.severity) {
-            amount = pot.adjustLock(findingId, finalSeverity, l.expiry);
-            f.severity = finalSeverity;
-        }
-        f.status = Status.Review;
-        f.reviewEndsAt = uint64(block.timestamp);
-        emit DisputeResolved(findingId, finalSeverity, false, amount);
+        Dispute storage d = _disputes[findingId];
+        if (d.stage != DisputeStage.Fallback) revert NotEscalated(findingId);
+        if (block.timestamp > d.resolverDeadline) revert ResolverWindowClosed(d.resolverDeadline);
+        if (!reject && finalSeverity > f.severity) revert CannotRaiseSeverity();
+        d.stage = DisputeStage.Resolved;
+        _close(findingId, f, reject, finalSeverity, pot.lockOf(findingId));
     }
 
     function onSettled(bytes32 findingId) external onlyPot {
         Finding storage f = _expect(findingId, Status.Review);
         f.status = Status.Settled;
+        _returnBond(findingId, _bonds[findingId][f.breakerOperator]);
         emit FindingClosed(findingId, Status.Settled);
         if (f.agentId != 0) _postValidation(findingId, f);
     }
@@ -298,6 +492,7 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         Status s = f.status;
         if (s != Status.Claimed && s != Status.Confirmed && s != Status.Review && s != Status.Disputed) return;
         f.status = Status.Expired;
+        _returnBond(findingId, _bonds[findingId][f.breakerOperator]);
         emit FindingClosed(findingId, Status.Expired);
     }
 
@@ -311,6 +506,11 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         if (keeper_ == address(0)) revert ZeroAddress();
         keeper = keeper_;
         emit KeeperSet(keeper_);
+    }
+
+    function setOperators(address operators_) external onlyOwner {
+        operators = operators_;
+        emit OperatorsSet(operators_);
     }
 
     function setGuardian(address guardian_) external onlyOwner {
@@ -341,6 +541,22 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         if (grace == 0 || grace > MAX_SETTLE_GRACE) revert BadConfig();
         settleGrace = grace;
         emit SettleGraceSet(grace);
+    }
+
+    function setResolverWindow(uint64 window) external onlyOwner {
+        if (window == 0 || window > MAX_RESOLVER_WINDOW) revert BadConfig();
+        resolverWindow = window;
+        emit ResolverWindowSet(window);
+    }
+
+    /// @notice Tier bonds for claims posted from now on. Each tier's bond is at most the next one up.
+    function setBondTable(ISapperBountyPot.Table calldata t) external onlyOwner {
+        _setBondTable(t);
+    }
+
+    function setBoost(address boost_) external onlyOwner {
+        boost = boost_;
+        emit BoostSet(boost_);
     }
 
     function setValidationBaseURI(string calldata uri) external onlyOwner {
@@ -374,6 +590,18 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         return _disputes[findingId];
     }
 
+    function bondOf(bytes32 findingId, address operator) external view returns (Bond memory) {
+        return _bonds[findingId][operator];
+    }
+
+    function bondTable() external view returns (ISapperBountyPot.Table memory) {
+        return _bondTable;
+    }
+
+    function bondFor(Severity severity) external view returns (uint256) {
+        return priceOf(_bondTable, severity);
+    }
+
     /// @dev Needs this gate to be an operator of `agentId` on the identity registry. A refusal
     /// there is recorded as skipped so it can never block a payout. The hash commits to the
     /// settle block so nobody can occupy it in the registry ahead of time.
@@ -391,6 +619,92 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step {
         validation.validationResponse(requestHash, CONFIRMED_RESPONSE, uri, f.resultHash, _tag(f.severity));
         validationRequestOf[findingId] = requestHash;
         emit ValidationPosted(findingId, f.agentId, requestHash);
+    }
+
+    /// @dev A target is closed to outside operators unless its client opened it at the registry.
+    /// A closed target's round draws Sapper-run checkers only.
+    function _requestRound(bytes32 findingId, address target, uint64 chainId, address breakerOperator, uint8 tier)
+        private
+    {
+        address[] memory exclude = new address[](1);
+        exclude[0] = breakerOperator;
+        address registry = operators;
+        bool closed = registry == address(0) || !ISapperOperators(registry).isOpen(target, chainId);
+        checkerNet.openRound(findingId, BASE_CHECKERS + tier, exclude, closed);
+    }
+
+    function _holdBond(bytes32 findingId, address operator) private returns (Severity) {
+        Bond storage b = _bonds[findingId][operator];
+        if (b.status != BondStatus.Posted) revert NoBond(findingId, operator);
+        b.status = BondStatus.Held;
+        return b.severity;
+    }
+
+    /// @dev Keeps the lowered tier's bond, capped by what is held, and slashes the rest.
+    function _lowerBond(bytes32 findingId, Bond storage b, Severity severity) private {
+        if (b.status != BondStatus.Held) return;
+        b.severity = severity;
+        _slashBond(findingId, b, priceOf(b.terms, severity));
+    }
+
+    function _slashBond(bytes32 findingId, Bond storage b, uint256 keep) private {
+        if (b.status != BondStatus.Held) return;
+        if (keep == 0) b.status = BondStatus.Closed;
+        if (keep >= b.amount) return;
+        uint256 cut = b.amount - keep;
+        b.amount = uint128(keep);
+        heldBonds -= cut;
+        slashedBonds += cut;
+        emit BondSlashed(findingId, b.operator, cut, keep);
+    }
+
+    function _returnBond(bytes32 findingId, Bond storage b) private {
+        if (b.status != BondStatus.Held && b.status != BondStatus.Posted) return;
+        uint256 amount = b.amount;
+        b.amount = 0;
+        b.status = BondStatus.Closed;
+        heldBonds -= amount;
+        bondCredit[b.operator] += amount;
+        emit BondReturned(findingId, b.operator, amount);
+    }
+
+    function _setBondTable(ISapperBountyPot.Table memory t) private {
+        if (t.high > t.crit || t.med > t.high || t.low > t.med) revert BadConfig();
+        _bondTable = t;
+        emit BondTableSet(t.crit, t.high, t.med, t.low);
+    }
+
+    function _escalate(bytes32 findingId, Dispute storage d) private {
+        d.stage = DisputeStage.Fallback;
+        d.resolverDeadline = uint64(block.timestamp) + resolverWindow;
+        emit DisputeEscalated(findingId, d.resolverDeadline);
+    }
+
+    function _close(
+        bytes32 findingId,
+        Finding storage f,
+        bool reject,
+        Severity finalSeverity,
+        ISapperBountyPot.Lock memory l
+    ) private {
+        Bond storage b = _bonds[findingId][f.breakerOperator];
+        if (reject) {
+            f.status = Status.Rejected;
+            delete rootCauseFinding[_rootKey(f, f.rootCauseHash)];
+            pot.releaseLock(findingId);
+            _slashBond(findingId, b, 0);
+            emit DisputeResolved(findingId, f.severity, true, 0);
+            return;
+        }
+        uint256 amount = l.amount;
+        if (finalSeverity < f.severity) {
+            amount = pot.adjustLock(findingId, finalSeverity, l.expiry);
+            f.severity = finalSeverity;
+            _lowerBond(findingId, b, finalSeverity);
+        }
+        f.status = Status.Review;
+        f.reviewEndsAt = uint64(block.timestamp);
+        emit DisputeResolved(findingId, finalSeverity, false, amount);
     }
 
     function _expect(bytes32 findingId, Status s) private view returns (Finding storage f) {
