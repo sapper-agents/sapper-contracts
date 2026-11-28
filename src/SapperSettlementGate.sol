@@ -221,6 +221,7 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
     error BondNotRefunded(bytes32 findingId);
     error InsufficientBondCredit(uint256 credit, uint256 requested);
     error NotEnoughGas(uint256 floor);
+    error NoRenounce();
 
     modifier onlyKeeper() {
         if (msg.sender != keeper) revert NotKeeper();
@@ -504,6 +505,11 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         f.status = Status.Expired;
         _returnBond(findingId, _bonds[findingId][f.breakerOperator]);
         emit FindingClosed(findingId, Status.Expired);
+    }
+
+    /// @dev Ownership moves only to an owner that accepts it, so there is always one.
+    function renounceOwnership() public view override onlyOwner {
+        revert NoRenounce();
     }
 
     function setClaimsPaused(bool paused) external {

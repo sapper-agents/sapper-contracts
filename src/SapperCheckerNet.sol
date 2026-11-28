@@ -190,6 +190,7 @@ contract SapperCheckerNet is ISapperCheckerNet, Ownable2Step, ReentrancyGuard {
     error NothingToDraw(bytes32 findingId);
     error DrawNotReady(uint64 seedBlock);
     error BadConfig();
+    error NoRenounce();
 
     modifier onlyGate() {
         if (msg.sender != address(gate)) revert NotGate();
@@ -491,6 +492,11 @@ contract SapperCheckerNet is ISapperCheckerNet, Ownable2Step, ReentrancyGuard {
         (Ruling ruling, Severity severity) = v.quorum ? _ruling(v.outcome, v.rated) : (Ruling.Keep, v.rated);
         emit VoteFinalized(findingId, v.quorum, ruling, severity, v.revealed, v.support);
         gate.onDisputeVote(findingId, v.quorum, ruling, severity);
+    }
+
+    /// @dev Ownership moves only to an owner that accepts it, so there is always one.
+    function renounceOwnership() public view override onlyOwner {
+        revert NoRenounce();
     }
 
     function setGate(address gate_) external onlyOwner {

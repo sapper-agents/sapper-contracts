@@ -75,6 +75,7 @@ contract SapperBountyPot is ISapperBountyPot, Ownable2Step, ReentrancyGuard {
     error NotExpired(bytes32 findingId);
     error BadSplit();
     error UnorderedTable();
+    error NoRenounce();
 
     modifier onlyGate() {
         if (msg.sender != address(gate)) revert NotGate();
@@ -230,6 +231,11 @@ contract SapperBountyPot is ISapperBountyPot, Ownable2Step, ReentrancyGuard {
 
     function withdrawEarnings(uint256 amount) external nonReentrant {
         _withdrawEarnings(msg.sender, amount);
+    }
+
+    /// @dev Ownership moves only to an owner that accepts it, so there is always one.
+    function renounceOwnership() public view override onlyOwner {
+        revert NoRenounce();
     }
 
     function setGate(address gate_) external onlyOwner {

@@ -49,6 +49,7 @@ contract SapperScope is ISapperScope, Ownable2Step, EIP712 {
     error ProofExpired(uint64 deadline);
     error NoAttester();
     error MissingProof();
+    error NoRenounce();
 
     constructor(address owner_, address attester) Ownable(owner_) EIP712("SapperScope", "1") {
         controlAttester = attester;
@@ -102,6 +103,11 @@ contract SapperScope is ISapperScope, Ownable2Step, EIP712 {
         if (e.client != msg.sender && (chainId != block.chainid || !controls(target, msg.sender))) revert NotClient();
         e.active = false;
         emit OptedOut(target, chainId, e.client);
+    }
+
+    /// @dev Ownership moves only to an owner that accepts it, so there is always one.
+    function renounceOwnership() public view override onlyOwner {
+        revert NoRenounce();
     }
 
     function setControlAttester(address attester) external onlyOwner {

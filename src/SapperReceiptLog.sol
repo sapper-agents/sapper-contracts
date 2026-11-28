@@ -22,6 +22,7 @@ contract SapperReceiptLog is Ownable2Step {
     error ZeroAddress();
     error ZeroRoot();
     error AlreadyAnchored(bytes32 jobId);
+    error NoRenounce();
 
     constructor(address owner_, address keeper_) Ownable(owner_) {
         if (keeper_ == address(0)) revert ZeroAddress();
@@ -38,6 +39,11 @@ contract SapperReceiptLog is Ownable2Step {
         a.steps = steps;
         a.anchoredAt = uint64(block.timestamp);
         emit ReceiptRootAnchored(jobId, merkleRoot, steps);
+    }
+
+    /// @dev Ownership moves only to an owner that accepts it, so there is always one.
+    function renounceOwnership() public view override onlyOwner {
+        revert NoRenounce();
     }
 
     function setKeeper(address keeper_) external onlyOwner {

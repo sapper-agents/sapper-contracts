@@ -103,6 +103,7 @@ contract SapperOperators is ISapperOperators, Ownable2Step, ReentrancyGuard {
     error NotClient();
     error NotOpen(address target, uint64 chainId);
     error BadConfig();
+    error NoRenounce();
 
     constructor(address gate_, address owner_) Ownable(owner_) {
         if (gate_ == address(0)) revert ZeroAddress();
@@ -245,6 +246,11 @@ contract SapperOperators is ISapperOperators, Ownable2Step, ReentrancyGuard {
         address to = checkerNet.treasury();
         stakeToken.safeTransfer(to, amount);
         emit SlashedCollected(to, amount);
+    }
+
+    /// @dev Ownership moves only to an owner that accepts it, so there is always one.
+    function renounceOwnership() public view override onlyOwner {
+        revert NoRenounce();
     }
 
     function setSlashBps(uint16 slashBps_) external onlyOwner {

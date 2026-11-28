@@ -14,7 +14,14 @@ contract SapperBurnBuffer is Ownable2Step {
     event Collected(address indexed pot, uint256 amount);
     event Released(address indexed token, address indexed to, uint256 amount);
 
+    error NoRenounce();
+
     constructor(address owner_) Ownable(owner_) {}
+
+    /// @dev Ownership moves only to an owner that accepts it, so there is always one.
+    function renounceOwnership() public view override onlyOwner {
+        revert NoRenounce();
+    }
 
     function collect(ISapperBountyPot pot) external onlyOwner returns (uint256 amount) {
         amount = pot.earningsOf(address(this));
