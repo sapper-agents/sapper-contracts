@@ -27,7 +27,7 @@ contract DeployElysium is Deploy, SafeTreasury {
 
     function _config(address admin) internal view override returns (Config memory c) {
         if (block.chainid != ELYSIUM) revert NotElysium(block.chainid);
-        string memory today = vm.readFile(string.concat(vm.projectRoot(), "/deployments/4663.json"));
+        string memory robinhood = vm.readFile(string.concat(vm.projectRoot(), "/deployments/4663.json"));
 
         c.settlementToken = USDC;
         if (USDC.code.length == 0 || IERC20Metadata(USDC).decimals() != 6) revert BadToken(USDC);
@@ -41,7 +41,7 @@ contract DeployElysium is Deploy, SafeTreasury {
         c.treasury = _predictSafe(_safeConfig());
         c.guardian = admin;
         c.resolver = admin;
-        c.keeper = _envOr("KEEPER", vm.parseJsonAddress(today, ".keeper"));
+        c.keeper = _envOr("KEEPER", vm.parseJsonAddress(robinhood, ".keeper"));
         c.attester = _envOr("CONTROL_ATTESTER", address(0));
         c.ratingWindow = _envOr("RATING_WINDOW", DEFAULT_RATING_WINDOW);
         c.resolverWindow = _envOr("RESOLVER_WINDOW", DEFAULT_RESOLVER_WINDOW);

@@ -28,10 +28,11 @@ import {Settings} from "./Settings.sol";
 /// (seconds, default 3 days, at most 14 days), OWNER (receives a two-step ownership offer), DEPLOYMENT_NAME,
 /// DEPLOYMENTS_DIR (under the project root, default deployments), OPEN_OPERATORS (true lets registered
 /// operators claim from the start; otherwise the owner opens them later with gate.setOperators),
-/// OPERATOR_SLASH_BPS (default 1000, at most 5000), OPERATOR_MAX_OPEN_CLAIMS (default 4), SAPPER_CHECKERS (comma-separated checker addresses to flag as Sapper-run; a contract its
-/// client has not opened draws only these, so a deployment without them cannot open a round on a closed
-/// contract). The checker net is deployed before the gate, whose constructor sets the claim bonds from the
-/// stake token's supply: deploy once that supply exists.
+/// OPERATOR_SLASH_BPS (default 1000, at most 5000), OPERATOR_MAX_OPEN_CLAIMS (default 4), SAPPER_CHECKERS
+/// (comma-separated checker addresses to flag as Sapper-run; a contract its client has not opened draws only
+/// these, so a deployment without them cannot open a round on a closed contract). The checker net is deployed
+/// before the gate, whose constructor sets the claim bonds from the stake token's supply: deploy once that
+/// supply exists.
 contract Deploy is Settings {
     struct Deployment {
         address deployer;
