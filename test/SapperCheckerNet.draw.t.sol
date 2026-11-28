@@ -166,7 +166,7 @@ contract SapperCheckerNetDrawTest is DrawBench {
         assertGt(different, 8);
     }
 
-    function test_tryingFindingIdsNoLongerChoosesTheRound() public {
+    function test_tryingFindingIdsDoesNotChooseTheRound() public {
         (uint256 found, uint256 captured) = _grind(_localHashes);
         emit log_named_uint("rounds the search captures against a known seed", found);
         emit log_named_uint("of those, captured against the real seed", captured);

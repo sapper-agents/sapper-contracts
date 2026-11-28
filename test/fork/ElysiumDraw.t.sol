@@ -101,7 +101,7 @@ contract ElysiumDrawForkTest is DrawBench {
         assertEq(net.round(id).assigned.length, 3);
     }
 
-    function test_tryingFindingIdsAgainstElysiumBlocksNoLongerChoosesTheRound() public onFork {
+    function test_tryingFindingIdsAgainstElysiumBlocksDoesNotChooseTheRound() public onFork {
         (uint256 found, uint256 captured) = _grind(_elysiumHashes);
         emit log_named_uint("rounds the search captures against the last block it saw", found);
         emit log_named_uint("of those, captured against the block the request landed in", captured);
