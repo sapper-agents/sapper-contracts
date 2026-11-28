@@ -51,13 +51,13 @@ The rest of this file describes the code on `main`.
 stateDiagram-v2
     [*] --> None
     None --> Claimed: claim by keeper or operator
-    Claimed --> Confirmed: checker majority passes the replay
+    Claimed --> Confirmed: Checker majority passes the replay
     Claimed --> Rejected: replay fails or no majority
     Confirmed --> Review: rate by keeper
     Confirmed --> Rejected: rate finds a duplicate root cause
     Review --> Disputed: dispute by client before reviewEndsAt
-    Disputed --> Review: checker vote keeps or lowers severity
-    Disputed --> Rejected: checker vote confirms a duplicate
+    Disputed --> Review: Checker vote keeps or lowers severity
+    Disputed --> Rejected: Checker vote confirms a duplicate
     Disputed --> Review: resolver keeps or lowers, only after a vote without quorum
     Disputed --> Rejected: resolver rejects, only after a vote without quorum
     Review --> Settled: settle by anyone after reviewEndsAt
@@ -441,6 +441,6 @@ Each has its own script, which reads the gate and treasury from the suite's depl
 
 Report vulnerabilities privately through **Report a vulnerability** on this repository or hello@sapperagents.com. See the [security policy](https://github.com/sapper-agents/.github/blob/main/SECURITY.md). These contracts have not been audited.
 
-## License
+## Licence
 
 MIT. See [LICENSE](LICENSE). `vendor/erc-8004` keeps its own licence.
