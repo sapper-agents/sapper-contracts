@@ -11,7 +11,7 @@ import {Settings} from "./Settings.sol";
 /// @notice Deploys SapperBoost beside an existing settlement gate and writes
 /// deployments/<name>.boost.json. The contract has no owner, so there is nothing to hand over; the
 /// gate's owner calls gate.setBoost(<SapperBoost>) afterwards so a claim checkpoints its boost itself.
-/// Required env: SAPR_TOKEN. Optional env: DEPLOYMENT_NAME (default: the chain id), GATE (default:
+/// Required env: SAPR_TOKEN (18 decimals). Optional env: DEPLOYMENT_NAME (default: the chain id), GATE (default:
 /// SapperSettlementGate in deployments/<name>.json), BOOST_NOTICE (seconds, default 7 days),
 /// BOOST_EXIT_WINDOW (default 3 days), BOOST_MAX_OPEN (default 120 days, the gate's longest
 /// claim-to-settlement path, and never less), DEPLOYMENTS_DIR (in place of deployments/).
@@ -19,8 +19,11 @@ contract DeployBoost is Settings {
     /// @notice The gate's longest claim-to-settlement path at its limits: 30 days to rate, 30 to
     /// review and 60 of settlement grace. Used for a gate that does not report its own limits.
     uint256 public constant LONGEST_SETTLEMENT = 120 days;
+    /// @notice $SAPR's decimals. Any other count means another token, most likely the six-decimal stablecoin.
+    uint8 public constant SAPR_DECIMALS = 18;
 
     error BadToken(address token);
+    error WrongDecimals(address token, uint8 decimals, uint8 expected);
     error BadGate(address gate);
     error MaxOpenTooShort(uint256 maxOpen, uint256 longestSettlement);
 
@@ -42,7 +45,9 @@ contract DeployBoost is Settings {
         public
         returns (SapperBoost boost)
     {
-        if (token.code.length == 0 || IERC20Metadata(token).decimals() != 18) revert BadToken(token);
+        if (token.code.length == 0) revert BadToken(token);
+        uint8 decimals = IERC20Metadata(token).decimals();
+        if (decimals != SAPR_DECIMALS) revert WrongDecimals(token, decimals, SAPR_DECIMALS);
         // Fails here, before anything is deployed, if the gate does not answer the reads SapperBoost makes.
         if (gate.code.length == 0 || ISapperFindings(gate).finding(bytes32(0)).status != 0) revert BadGate(gate);
         address scope = ISapperFindings(gate).scope();

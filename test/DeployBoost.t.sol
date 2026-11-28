@@ -74,8 +74,11 @@ contract DeployBoostTest is Fixture, ScriptEnv {
     }
 
     function test_refusesATokenThatIsNot18Decimals() public {
-        vm.expectRevert(abi.encodeWithSelector(DeployBoost.BadToken.selector, address(usdg)));
+        vm.expectRevert(abi.encodeWithSelector(DeployBoost.WrongDecimals.selector, address(usdg), 6, 18));
         script.deploy(address(usdg), address(gate), 7 days, 3 days, 120 days);
+        address empty = makeAddr("no code");
+        vm.expectRevert(abi.encodeWithSelector(DeployBoost.BadToken.selector, empty));
+        script.deploy(empty, address(gate), 7 days, 3 days, 120 days);
     }
 
     /// A checkpoint older than maxOpen can be released before the gate's longest path to settlement.

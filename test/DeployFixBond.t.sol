@@ -48,7 +48,7 @@ contract DeployFixBondTest is Fixture, ScriptEnv {
 
     function test_refusesATokenThatIsNotEighteenDecimals() public {
         DeployFixBond script = new PrefixedFixBond(p);
-        vm.expectRevert(abi.encodeWithSelector(DeployFixBond.BadToken.selector, address(usdg)));
+        vm.expectRevert(abi.encodeWithSelector(DeployFixBond.WrongDecimals.selector, address(usdg), 6, 18));
         script.deploy(DeployFixBond.Config(address(usdg), address(gate), keeper, treasury, safe));
         vm.expectRevert(abi.encodeWithSelector(DeployFixBond.BadToken.selector, safe));
         script.deploy(DeployFixBond.Config(safe, address(gate), keeper, treasury, safe));

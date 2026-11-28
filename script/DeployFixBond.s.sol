@@ -8,7 +8,7 @@ import {Settings} from "./Settings.sol";
 
 /// @notice Deploys the fix bond next to an existing Sapper deployment and writes
 /// deployments/<name>.fix-bond.json, constructor arguments included for verification.
-/// Required env: SAPR_TOKEN. GATE, VERIFIER and TREASURY default to the settlement gate, keeper and
+/// Required env: SAPR_TOKEN (18 decimals). GATE, VERIFIER and TREASURY default to the settlement gate, keeper and
 /// treasury in deployments/<name>.json. Optional env: OWNER (receives a two-step ownership offer;
 /// the broadcasting account owns the bond until it accepts), DEPLOYMENT_NAME (the suite's file name,
 /// default the chain id), DEPLOYMENTS_DIR (in place of deployments/).
@@ -29,7 +29,11 @@ contract DeployFixBond is Settings {
         address owner;
     }
 
+    /// @notice $SAPR's decimals. Any other count means another token, most likely the six-decimal stablecoin.
+    uint8 public constant SAPR_DECIMALS = 18;
+
     error BadToken(address token);
+    error WrongDecimals(address token, uint8 decimals, uint8 expected);
     error BadGate(address gate);
 
     function run() external returns (SapperFixBond) {
@@ -37,7 +41,9 @@ contract DeployFixBond is Settings {
     }
 
     function deploy(Config memory c) public returns (SapperFixBond bond) {
-        if (c.token.code.length == 0 || IERC20Metadata(c.token).decimals() != 18) revert BadToken(c.token);
+        if (c.token.code.length == 0) revert BadToken(c.token);
+        uint8 decimals = IERC20Metadata(c.token).decimals();
+        if (decimals != SAPR_DECIMALS) revert WrongDecimals(c.token, decimals, SAPR_DECIMALS);
         // The bond reads findings through the gate, so the address must answer as one.
         if (c.gate.code.length == 0 || SapperSettlementGate(c.gate).keeper() == address(0)) revert BadGate(c.gate);
         uint256 startBlock = block.number;
