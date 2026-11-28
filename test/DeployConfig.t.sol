@@ -79,7 +79,7 @@ contract DeployConfigTest is ScriptEnv {
         assertEq(SapperSettlementGate(d.gate).owner(), d.deployer);
     }
 
-    /// Narrowing casts used to turn these into 4,464 bps and a one-second window that the contracts accept.
+    /// Cast down unchecked, these would become 4,464 bps and a one-second window, both of which the contracts accept.
     function test_anOversizedSettingStopsTheDeployInsteadOfBeingTruncated() public {
         Deploy.Config memory c = _base();
         c.operatorSlashBps = 70_000;
@@ -237,7 +237,7 @@ contract DeployConfigTest is ScriptEnv {
         }
     }
 
-    /// A mistyped address used to deploy a pot on an account without code, or a registry nobody can register on.
+    /// Unchecked, a mistyped address deploys a pot on an account without code, or a registry nobody can register on.
     function test_aTokenOrRegistryWithoutCodeIsNamed() public {
         Deploy.Config memory c = _base();
         c.settlementToken = makeAddr("not a token");

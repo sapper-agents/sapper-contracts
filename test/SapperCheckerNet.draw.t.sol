@@ -60,9 +60,8 @@ abstract contract DrawBench is Test {
         return mine == 2;
     }
 
-    /// The old draw was seeded by a hash the claimant already had, so trying ids against it found a
-    /// captured round almost every time. The same search against the hash it has now says nothing
-    /// about the hash of the block its request lands in.
+    /// Per trial, tries ids until one captures the round against the hash the claimant already has,
+    /// then checks whether that id also captures it against the hash of the block its request lands in.
     function _grind(function(uint256) view returns (bytes32, bytes32) hashes)
         internal
         returns (uint256 found, uint256 captured)

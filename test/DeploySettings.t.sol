@@ -42,7 +42,7 @@ contract DeploySettingsTest is ScriptEnv {
         script = new PrefixedDeploy(prefix);
     }
 
-    /// `vm.envOr` used to deploy with the default when it could not parse a value.
+    /// A value that does not parse stops the deploy, where `vm.envOr` would fall back to the default.
     function _refuses(PrefixedDeploy script, string memory named) internal {
         string memory message = _cheatcodeFailure(address(script), abi.encodeCall(Deploy.run, ()));
         assertTrue(vm.contains(message, string.concat("failed parsing ", named)), message);
@@ -88,7 +88,7 @@ contract DeploySettingsTest is ScriptEnv {
         script.run();
     }
 
-    /// Either one used to fall back to the deploying account.
+    /// Neither falls back to the deploying account.
     function test_aZeroGuardianOrResolverStopsTheDeploy() public {
         (PrefixedDeploy script, string memory p) = _script("zero-guardian");
         _setEnv(p, "GUARDIAN", vm.toString(address(0)));
@@ -101,7 +101,7 @@ contract DeploySettingsTest is ScriptEnv {
         script.run();
     }
 
-    /// Zero used to mean "keep the gate's default"; the gate's setter refuses it.
+    /// The gate's setter refuses zero, so the deploy does too.
     function test_aZeroWindowIsRefusedRatherThanReadAsUnset() public {
         (PrefixedDeploy script, string memory p) = _script("zero-resolver-window");
         _setEnv(p, "RESOLVER_WINDOW", "0");

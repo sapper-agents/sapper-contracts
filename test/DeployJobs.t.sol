@@ -21,7 +21,7 @@ contract DeployJobsTest is ScriptEnv {
         script = new PrefixedJobs(p);
     }
 
-    /// A deploy meant for Elysium used to go through on whatever chain the RPC pointed at.
+    /// A deploy meant for Elysium stops on any other chain the RPC happens to point at.
     function test_runsOnlyOnElysiumUnlessToldOtherwise() public {
         (PrefixedJobs script, string memory p) = _script("deploy-jobs/default-chain");
         _setEnv(p, "PAYMENT_TOKEN", vm.toString(address(new MockUSDG())));
