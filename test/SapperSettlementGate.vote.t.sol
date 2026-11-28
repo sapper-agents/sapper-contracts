@@ -46,6 +46,37 @@ contract SapperSettlementGateVoteTest is Fixture {
         pot.settle(F);
     }
 
+    /// Four Checkers besides the client are left after the replay, so a vote that could draw the client would
+    /// draw all five.
+    function test_theClientNeverVotesOnItsOwnDispute() public {
+        _morecheckers(4);
+        _stakeAs(client, CHECKER_STAKE);
+        _review(F, Severity.Critical);
+        _dispute(F, Severity.Medium, 0);
+
+        address[] memory voters = net.voteRound(F).assigned;
+        assertEq(voters.length, 3);
+        for (uint256 i; i < voters.length; ++i) {
+            assertTrue(voters[i] != client);
+        }
+        assertFalse(net.ballotOf(F, client).assigned);
+    }
+
+    /// Two Checkers besides the client are left after the replay, too few for a vote.
+    function test_aDisputeWithTooFewVotersBesidesTheClientGoesToTheResolver() public {
+        _morecheckers(2);
+        _stakeAs(client, CHECKER_STAKE);
+        _review(F, Severity.Critical);
+        vm.prank(client);
+        gate.dispute(F, Severity.Medium, 0, EVIDENCE);
+
+        assertEq(uint8(gate.disputeOf(F).stage), uint8(SapperSettlementGate.DisputeStage.Fallback));
+        assertEq(net.pendingVote(F).seedBlock, 0);
+        vm.prank(resolver);
+        gate.resolve(F, Severity.Medium, false);
+        assertEq(uint8(gate.disputeOf(F).stage), uint8(SapperSettlementGate.DisputeStage.Resolved));
+    }
+
     function test_voteReRatesAndSettlesTheNewAmount() public {
         _morecheckers(5);
         _review(F, Severity.Critical);

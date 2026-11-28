@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Fixture} from "./Fixture.sol";
 import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
 import {SapperBountyPot} from "../src/SapperBountyPot.sol";
+import {SapperCheckerNet} from "../src/SapperCheckerNet.sol";
 import {ISapperBountyPot, Severity} from "../src/interfaces/ISapperBountyPot.sol";
 import {MockUSDG, OwnedTarget} from "./mocks/Mocks.sol";
 
@@ -75,6 +76,27 @@ contract SapperSettlementGateTest is Fixture {
         for (uint256 i; i < drawn.length; ++i) {
             assertTrue(drawn[i] != breaker);
         }
+    }
+
+    /// A client staked as a Checker would otherwise replay findings against its own contract.
+    function testFuzz_theClientIsNeverDrawnForItsOwnTarget(bytes32 id) public {
+        vm.assume(id != 0);
+        _stakeAs(client, CHECKER_STAKE);
+        address[] memory drawn = _claim(id);
+        assertEq(drawn.length, 3);
+        for (uint256 i; i < drawn.length; ++i) {
+            assertTrue(drawn[i] != client);
+        }
+        assertFalse(net.voteOf(id, client).assigned);
+    }
+
+    /// Without the client three Checkers are eligible, one short of a four-Checker round.
+    function test_aRoundTheClientWouldHaveFilledIsRefused() public {
+        _stakeAs(client, CHECKER_STAKE);
+        _postBond(F, Severity.Critical);
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(SapperCheckerNet.NotEnoughCheckers.selector, 3, 4));
+        gate.claim(F, target, chain, uint64(block.number), keccak256("bundle"), breaker, agentId, 1);
     }
 
     function test_sizeTierDrawsFiveCheckers() public {

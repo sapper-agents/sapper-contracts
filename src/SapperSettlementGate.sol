@@ -356,7 +356,7 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         f.status = Status.Claimed;
         Severity claimed = _holdBond(findingId, breakerOperator);
 
-        _requestRound(findingId, target, chainId, breakerOperator, tier);
+        _requestRound(findingId, target, chainId, breakerOperator, e.client, tier);
         uint64 expiry = uint64(block.timestamp) + ratingWindow;
         pot.lockForFinding(findingId, e.client, expiry);
         if (claimed != Severity.Critical) pot.adjustLock(findingId, claimed, expiry);
@@ -426,8 +426,9 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
     }
 
     /// @notice The client contests a rated finding during its review window: a lower severity, or a
-    /// known issue when `duplicateOf` is set. Staked checkers who neither replayed the finding nor
-    /// work on it vote on the claim. With fewer than three eligible, the resolver decides instead.
+    /// known issue when `duplicateOf` is set. Staked checkers who did not replay the finding, do not
+    /// work on it and are not its client vote on the claim. With fewer than three eligible, the
+    /// resolver decides instead.
     /// @param evidenceHash Commits to what the client submitted in support of the claim.
     function dispute(bytes32 findingId, Severity proposedSeverity, bytes32 duplicateOf, bytes32 evidenceHash) external {
         Finding storage f = _expect(findingId, Status.Review);
@@ -444,10 +445,11 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         d.evidenceHash = evidenceHash;
         emit FindingDisputed(findingId, proposedSeverity, duplicateOf, evidenceHash);
 
-        address[] memory exclude = new address[](f.workers.length + 1);
+        address[] memory exclude = new address[](f.workers.length + 2);
         exclude[0] = f.breakerOperator;
+        exclude[1] = f.client;
         for (uint256 i; i < f.workers.length; ++i) {
-            exclude[i + 1] = f.workers[i];
+            exclude[i + 2] = f.workers[i];
         }
         if (checkerNet.openVote(findingId, f.severity, kind, proposedSeverity, exclude)) {
             d.stage = DisputeStage.Voting;
@@ -639,13 +641,20 @@ contract SapperSettlementGate is ISapperSettlementGate, Ownable2Step, Reentrancy
         emit ValidationPosted(findingId, f.agentId, requestHash);
     }
 
-    /// @dev A target is closed to outside operators unless its client opened it at the registry.
-    /// A closed target's round draws Sapper-run checkers only.
-    function _requestRound(bytes32 findingId, address target, uint64 chainId, address breakerOperator, uint8 tier)
-        private
-    {
-        address[] memory exclude = new address[](1);
+    /// @dev Neither the Breaker nor the target's client checks the finding. A target is closed to
+    /// outside operators unless its client opened it at the registry, and a closed target's round
+    /// draws Sapper-run checkers only.
+    function _requestRound(
+        bytes32 findingId,
+        address target,
+        uint64 chainId,
+        address breakerOperator,
+        address client,
+        uint8 tier
+    ) private {
+        address[] memory exclude = new address[](2);
         exclude[0] = breakerOperator;
+        exclude[1] = client;
         address registry = operators;
         bool closed = registry == address(0) || !ISapperOperators(registry).isOpen(target, chainId);
         checkerNet.openRound(findingId, BASE_CHECKERS + tier, exclude, closed);
