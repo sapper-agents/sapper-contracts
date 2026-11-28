@@ -1,0 +1,11 @@
+{
+  "SapperJobs": "0x9A40d2CCd0B03Ed953513EC3C0229EA800A99523",
+  "chainId": 99901,
+  "decimals": 6,
+  "deployer": "0xAEffEf04e9B1A2AcE3a5b68d8db6E37A107b10d1",
+  "evaluator": "0xf3679C054C5fC6EEEFE47dB7B024DfD9492D6121",
+  "paymentToken": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+  "provider": "0x6d7c6fB5D38fB2974EC1D97f059157F31d34D64c",
+  "startBlock": 12390772,
+  "treasury": "0xD295ac4a8BA16c047fa7093200d909482db9C3cf"
+}

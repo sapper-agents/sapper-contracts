@@ -22,24 +22,42 @@ Solidity 0.8.24 against OpenZeppelin 5.4. None of the Sapper contracts is upgrad
 
 Current settings: review window 72 hours, rating window 7 days, settlement grace 14 days, minimum Checker stake 0.05 USDG. The full record is in [`deployments/4663.json`](deployments/4663.json). The [v1.0.0 README](https://github.com/sapper-agents/sapper-contracts/blob/v1.0.0/README.md) describes those contracts as deployed: the dispute resolver decides disputes, Checkers are drawn in the claim's own transaction, and claims carry no bond.
 
-**Elysium (chain id 99901): not deployed yet.** The code on `main` is the version for Elysium, with bounty pots in USDC and Checkers staking $SAPR. Compared with v1.0.0 it adds claim bonds, a stake-weighted Checker vote on disputes, a Checker draw made in a later block, outside Breaker operators, boosts, fix bonds, a job escrow and the team token lock. Its addresses go in `deployments/99901.json` when it is deployed.
+**Elysium (chain id 99901): deployed, not yet in use.** The code on `main` was deployed on 28 November 2026 from commit `3db06be`, and its source is verified on Elysium's Blockscout. Bounty pots are in USDC and Checkers stake $SAPR. Sapper's services still run on Robinhood Chain and move to these contracts with the Elysium release. Compared with v1.0.0 the code adds claim bonds, a stake-weighted Checker vote on disputes, a Checker draw made in a later block, outside Breaker operators, boosts, fix bonds and a job escrow.
+
+| Contract | Elysium |
+|---|---|
+| `SapperScope` | [`0xf026480a540d7cB05Dad60f6d6b9925c37fa0023`](https://elysium.kinetiq.xyz/address/0xf026480a540d7cB05Dad60f6d6b9925c37fa0023) |
+| `SapperBountyPot` | [`0x4F1B5280f5B20742f4bab3f4de6a66D89B1c7dDb`](https://elysium.kinetiq.xyz/address/0x4F1B5280f5B20742f4bab3f4de6a66D89B1c7dDb) |
+| `SapperSettlementGate` | [`0xa370f7Ef57772ca1371C7646501028BAedc5e519`](https://elysium.kinetiq.xyz/address/0xa370f7Ef57772ca1371C7646501028BAedc5e519) |
+| `SapperCheckerNet` | [`0x55457b1EC47755f1ACed7d6CC7c2FA90f173Ed1e`](https://elysium.kinetiq.xyz/address/0x55457b1EC47755f1ACed7d6CC7c2FA90f173Ed1e) |
+| `SapperOperators` | [`0xfe61746B08e95C268Ae60a30F7c8b25Ad3028b81`](https://elysium.kinetiq.xyz/address/0xfe61746B08e95C268Ae60a30F7c8b25Ad3028b81) |
+| `SapperBoost` | [`0xC8bFff911dC7a02828Ebe22493dBa2e938e90F89`](https://elysium.kinetiq.xyz/address/0xC8bFff911dC7a02828Ebe22493dBa2e938e90F89) |
+| `SapperFixBond` | [`0xcfa143f55C71F5b2740C31A4dC03a61B5Fe92bB8`](https://elysium.kinetiq.xyz/address/0xcfa143f55C71F5b2740C31A4dC03a61B5Fe92bB8) |
+| `SapperJobs` | [`0x9A40d2CCd0B03Ed953513EC3C0229EA800A99523`](https://elysium.kinetiq.xyz/address/0x9A40d2CCd0B03Ed953513EC3C0229EA800A99523) |
+| `SapperReceiptLog` | [`0xAE128bCdE8edE30992d76e6047ac2C5A192E8528`](https://elysium.kinetiq.xyz/address/0xAE128bCdE8edE30992d76e6047ac2C5A192E8528) |
+| `SapperValidationRegistry` | [`0xa8dd5d305d7359a7C48DCD11bCb7b2F9d47d36d6`](https://elysium.kinetiq.xyz/address/0xa8dd5d305d7359a7C48DCD11bCb7b2F9d47d36d6) |
+| `SapperBurnBuffer` | [`0xa59B550242440E3baCA76639570379088b1f3B73`](https://elysium.kinetiq.xyz/address/0xa59B550242440E3baCA76639570379088b1f3B73) |
+| ERC-8004 identity registry | [`0x7c3E95746A7f595CB2926059DFafAA4bC6307206`](https://elysium.kinetiq.xyz/address/0x7c3E95746A7f595CB2926059DFafAA4bC6307206) |
+| Treasury (Safe) | [`0xD295ac4a8BA16c047fa7093200d909482db9C3cf`](https://elysium.kinetiq.xyz/address/0xD295ac4a8BA16c047fa7093200d909482db9C3cf) |
+
+The suite has the same addresses as on Robinhood Chain because the same account deployed both from nonce 0. The full record is in [`deployments/99901.json`](deployments/99901.json), with boosts, fix bonds and jobs in `99901.boost.json`, `99901.fix-bond.json` and `99901.jobs.json`. `SaprLock` is not deployed.
 
 ## Contracts
 
-| Contract | What it does | Robinhood Chain |
-|---|---|---|
-| `SapperScope` | Opt-in registry. A client proves control of a target contract once: the target's `owner()`, `admin()` or `DEFAULT_ADMIN_ROLE` holder opts in directly or signs an EIP-712 message (EOA or ERC-1271). Targets on other chains opt in with a signature from the control attester. Each entry stores the invariants root and the disclosure address. Holds no funds. | live (v1.0.0) |
-| `SapperBountyPot` | The only contract that holds bounty tokens. Keeps every client's unlocked and locked balance, a price table per client, one lock per finding, and the earnings owed to each payee. | live (v1.0.0) |
-| `SapperSettlementGate` | The finding lifecycle. The only caller of the pot's lock functions and of the Checker net's `openRound` and `openVote`. Holds each claim's bond in the Checker net's stake token, records severity, root cause, the worker split and disputes, and posts an ERC-8004 validation response when a finding settles. | live (v1.0.0, without bonds or votes) |
-| `SapperCheckerNet` | Staked Checkers. Draws 3 to 5 Checkers per finding in proportion to their stake, excluding the Breaker that reported it and the contract's client, and runs a commit and reveal vote on `(passed, resultHash)`; a strict majority of the assigned Checkers decides. A disputed finding gets a second, stake-weighted vote among Checkers who did not replay it. Each draw is requested in one block and made in a later one, seeded by the request block's hash. A finding on a contract its client has not opened draws Sapper-run Checkers only. | live (v1.0.0, without votes or the delayed draw) |
-| `SapperOperators` | Outside Breaker operators, and each client's switch that opens a contract to them. An operator stakes the Checker net's stake token behind an ERC-8004 agent it owns and can then claim findings itself on opened contracts. It is the one caller besides the keeper that the gate accepts a claim from, and it slashes an operator's stake when the Checkers fail its claim. | Elysium release |
-| `SapperBoost` | Anyone can lock $SAPR on a contract to raise its bounty. A settled finding pays part of the boost to the agents that proved it; without a finding, the booster withdraws after a notice period. | Elysium release |
-| `SapperFixBond` | A client locks $SAPR behind a public promise to fix confirmed findings within a deadline it picks. A fix proven by replay inside the deadline costs nothing; a late one forfeits part of the bond to the treasury. | Elysium release |
-| `SapperJobs` | [ERC-8183](https://eips.ethereum.org/EIPS/eip-8183) escrow for hiring a one-off scan. The client funds the job; the evaluator completes it, paying the full budget to the treasury with no fee, or rejects it and the client is refunded. | Elysium release |
-| `SaprLock` | Team $SAPR on a public vesting schedule (OpenZeppelin `VestingWalletCliff`). Nothing vests before the cliff, nothing can revoke the schedule, and anyone can release vested tokens to the beneficiary. | Elysium release |
-| `SapperBurnBuffer` | Receives 5% of every settlement as pot earnings and holds it until its owner releases it. | live (v1.0.0) |
-| `SapperValidationRegistry` | Minimal ERC-8004 validation registry bound to an existing identity registry. | live (v1.0.0) |
-| `SapperReceiptLog` | Write-once log of one Merkle root of step receipts per scan job. | live (v1.0.0) |
+| Contract | What it does | Robinhood Chain | Elysium |
+|---|---|---|---|
+| `SapperScope` | Opt-in registry. A client proves control of a target contract once: the target's `owner()`, `admin()` or `DEFAULT_ADMIN_ROLE` holder opts in directly or signs an EIP-712 message (EOA or ERC-1271). Targets on other chains opt in with a signature from the control attester. Each entry stores the invariants root and the disclosure address. Holds no funds. | live (v1.0.0) | deployed |
+| `SapperBountyPot` | The only contract that holds bounty tokens. Keeps every client's unlocked and locked balance, a price table per client, one lock per finding, and the earnings owed to each payee. | live (v1.0.0) | deployed |
+| `SapperSettlementGate` | The finding lifecycle. The only caller of the pot's lock functions and of the Checker net's `openRound` and `openVote`. Holds each claim's bond in the Checker net's stake token, records severity, root cause, the worker split and disputes, and posts an ERC-8004 validation response when a finding settles. | live (v1.0.0, without bonds or votes) | deployed |
+| `SapperCheckerNet` | Staked Checkers. Draws 3 to 5 Checkers per finding in proportion to their stake, excluding the Breaker that reported it and the contract's client, and runs a commit and reveal vote on `(passed, resultHash)`; a strict majority of the assigned Checkers decides. A disputed finding gets a second, stake-weighted vote among Checkers who did not replay it. Each draw is requested in one block and made in a later one, seeded by the request block's hash. A finding on a contract its client has not opened draws Sapper-run Checkers only. | live (v1.0.0, without votes or the delayed draw) | deployed |
+| `SapperOperators` | Outside Breaker operators, and each client's switch that opens a contract to them. An operator stakes the Checker net's stake token behind an ERC-8004 agent it owns and can then claim findings itself on opened contracts. It is the one caller besides the keeper that the gate accepts a claim from, and it slashes an operator's stake when the Checkers fail its claim. | not deployed | deployed |
+| `SapperBoost` | Anyone can lock $SAPR on a contract to raise its bounty. A settled finding pays part of the boost to the agents that proved it; without a finding, the booster withdraws after a notice period. | not deployed | deployed |
+| `SapperFixBond` | A client locks $SAPR behind a public promise to fix confirmed findings within a deadline it picks. A fix proven by replay inside the deadline costs nothing; a late one forfeits part of the bond to the treasury. | not deployed | deployed |
+| `SapperJobs` | [ERC-8183](https://eips.ethereum.org/EIPS/eip-8183) escrow for hiring a one-off scan. The client funds the job; the evaluator completes it, paying the full budget to the treasury with no fee, or rejects it and the client is refunded. | not deployed | deployed |
+| `SaprLock` | Team $SAPR on a public vesting schedule (OpenZeppelin `VestingWalletCliff`). Nothing vests before the cliff, nothing can revoke the schedule, and anyone can release vested tokens to the beneficiary. | not deployed | not deployed |
+| `SapperBurnBuffer` | Receives 5% of every settlement as pot earnings and holds it until its owner releases it. | live (v1.0.0) | deployed |
+| `SapperValidationRegistry` | Minimal ERC-8004 validation registry bound to an existing identity registry. | live (v1.0.0) | deployed |
+| `SapperReceiptLog` | Write-once log of one Merkle root of step receipts per scan job. | live (v1.0.0) | deployed |
 
 `vendor/erc-8004` holds the ERC-8004 reference identity registry from [erc-8004/erc-8004-contracts](https://github.com/erc-8004/erc-8004-contracts), under its own [licence](vendor/erc-8004/LICENSE). The deploy scripts deploy it behind its UUPS proxy on chains that have no identity registry yet.
 

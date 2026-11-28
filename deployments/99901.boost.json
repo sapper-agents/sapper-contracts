@@ -1,0 +1,10 @@
+{
+  "SapperBoost": "0xC8bFff911dC7a02828Ebe22493dBa2e938e90F89",
+  "block": 12390038,
+  "chainId": 99901,
+  "exitWindow": 259200,
+  "gate": "0xa370f7Ef57772ca1371C7646501028BAedc5e519",
+  "maxOpen": 10368000,
+  "notice": 604800,
+  "saprToken": "0xCf8d755428aD4000e3A173e0aa087c0df06e94B9"
+}
