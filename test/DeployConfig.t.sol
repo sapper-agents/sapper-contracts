@@ -8,6 +8,7 @@ import {IdentityRegistryUpgradeable} from "../vendor/erc-8004/IdentityRegistryUp
 import {Deploy} from "../script/Deploy.s.sol";
 import {SapperSettlementGate} from "../src/SapperSettlementGate.sol";
 import {SapperOperators} from "../src/SapperOperators.sol";
+import {SapperCheckerNet} from "../src/SapperCheckerNet.sol";
 import {MockUSDG} from "./mocks/Mocks.sol";
 
 /// The generic deploy with its settings handed in. Forge shares one environment between suites
@@ -155,5 +156,27 @@ contract DeployConfigTest is Test {
         script = new ConfiguredDeploy(c);
         vm.expectRevert(abi.encodeWithSelector(Deploy.EmptyStakeToken.selector, c.stakeToken));
         script.deploy("params-test");
+    }
+
+    function test_refusesARepeatedOrZeroSapperChecker() public {
+        Deploy.Config memory c = _base();
+        c.sapperCheckers = new address[](3);
+        c.sapperCheckers[0] = makeAddr("checker0");
+        c.sapperCheckers[1] = makeAddr("checker1");
+        c.sapperCheckers[2] = makeAddr("checker0");
+        ConfiguredDeploy script = new ConfiguredDeploy(c);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.DuplicateSapperChecker.selector, makeAddr("checker0")));
+        script.deploy("params-test");
+
+        c.sapperCheckers[2] = address(0);
+        script = new ConfiguredDeploy(c);
+        vm.expectRevert(Deploy.ZeroSapperChecker.selector);
+        script.deploy("params-test");
+
+        c.sapperCheckers[2] = makeAddr("checker2");
+        Deploy.Deployment memory d = new ConfiguredDeploy(c).deploy("params-test");
+        for (uint256 i; i < 3; ++i) {
+            assertTrue(SapperCheckerNet(d.checkerNet).sapperRun(c.sapperCheckers[i]));
+        }
     }
 }

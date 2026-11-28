@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {IdentityRegistryUpgradeable} from "../vendor/erc-8004/IdentityRegistryUpgradeable.sol";
+import {Deploy} from "../script/Deploy.s.sol";
 import {DeployElysium} from "../script/DeployElysium.s.sol";
 import {DeploySafe} from "../script/DeploySafe.s.sol";
 import {SapperScope} from "../src/SapperScope.sol";
@@ -106,6 +107,21 @@ contract DeployElysiumTest is ElysiumFlow {
         (two[0], two[1]) = (makeAddr("checker0"), makeAddr("checker1"));
         ElysiumScript script = new ElysiumScript(two);
         vm.expectRevert(abi.encodeWithSelector(DeployElysium.TooFewCheckers.selector, 2));
+        script.deploy(NAME);
+    }
+
+    /// Three entries naming the same Checker, or the zero address, would pass the count of three.
+    function test_refusesARepeatedOrZeroSapperChecker() public {
+        address[] memory three = _checkers();
+        three[2] = three[0];
+        ElysiumScript script = new ElysiumScript(three);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.DuplicateSapperChecker.selector, three[0]));
+        script.deploy(NAME);
+
+        three = _checkers();
+        three[1] = address(0);
+        script = new ElysiumScript(three);
+        vm.expectRevert(Deploy.ZeroSapperChecker.selector);
         script.deploy(NAME);
     }
 

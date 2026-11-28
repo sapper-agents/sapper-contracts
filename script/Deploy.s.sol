@@ -69,6 +69,8 @@ contract Deploy is Script {
     error OutOfRange(string setting, uint256 value, uint256 max);
     error MinStakeRequired();
     error EmptyStakeToken(address token);
+    error ZeroSapperChecker();
+    error DuplicateSapperChecker(address checker);
 
     function run() external returns (Deployment memory) {
         return deploy(vm.envOr("DEPLOYMENT_NAME", string("")));
@@ -164,6 +166,14 @@ contract Deploy is Script {
         _inRange("RESOLVER_WINDOW", c.resolverWindow, type(uint64).max);
         _inRange("OPERATOR_SLASH_BPS", c.operatorSlashBps, type(uint16).max);
         _inRange("OPERATOR_MAX_OPEN_CLAIMS", c.operatorMaxOpenClaims, type(uint32).max);
+        // A closed contract draws only these, so each has to be a real and distinct Checker.
+        address[] memory ours = c.sapperCheckers;
+        for (uint256 i; i < ours.length; ++i) {
+            if (ours[i] == address(0)) revert ZeroSapperChecker();
+            for (uint256 j; j < i; ++j) {
+                if (ours[j] == ours[i]) revert DuplicateSapperChecker(ours[i]);
+            }
+        }
     }
 
     function _inRange(string memory setting, uint256 value, uint256 max) private pure {

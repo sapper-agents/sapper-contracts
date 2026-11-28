@@ -352,7 +352,7 @@ forge script script/Deploy.s.sol --rpc-url <rpc url> --broadcast <signer flags>
 | `OPEN_OPERATORS` | no | `false` | `true` sets the registry on the gate at deploy, so registered operators can claim from the start. Otherwise the owner opens them later with `setOperators`. |
 | `OPERATOR_SLASH_BPS` | no | `1000` | Share of an operator's stake a failed replay costs, at most 5000. |
 | `OPERATOR_MAX_OPEN_CLAIMS` | no | `4` | Claims one operator may have open at a time. |
-| `SAPPER_CHECKERS` | no | none | Comma-separated Checker addresses flagged Sapper-run at deploy. Without at least three staked ones, no claim on a closed contract is accepted. |
+| `SAPPER_CHECKERS` | no | none | Comma-separated Checker addresses flagged Sapper-run at deploy, each non-zero and named once. Without at least three staked ones, no claim on a closed contract is accepted. |
 | `OWNER` | no | deployer | Receives a two-step ownership offer for the seven owned contracts, and ownership of an identity registry the deploy creates. |
 | `DEPLOYMENT_NAME` | no | chain id | Output file name under `deployments/`. |
 
@@ -371,7 +371,7 @@ SAPR_TOKEN=<$SAPR address> TREASURY_SAFE_OWNERS=<a>,<b>,<c> SAPPER_CHECKERS=<c1>
 
 The treasury is a Safe 1.4.1 on Elysium, set by `TREASURY_SAFE_OWNERS` (comma-separated), `TREASURY_SAFE_THRESHOLD` (default 2) and `TREASURY_SAFE_SALT` (default 0). Its address follows from those three, so `forge script script/DeploySafe.s.sol --sig "predict()"` prints it before anything is sent, and `script/DeploySafe.s.sol` deploys it on its own. The Elysium deployment creates the Safe if it does not exist yet and refuses one whose owners or threshold differ. `KEEPER` defaults to the address in `deployments/4663.json`; `CONTROL_ATTESTER`, `RATING_WINDOW` and the operator settings work as above.
 
-`SAPPER_CHECKERS` is required here and must name at least three Checker addresses Sapper runs. A contract its owner has not opened to outside operators draws only those, for replays and for dispute votes, so six of them staked give every closed contract a three-Checker vote.
+`SAPPER_CHECKERS` is required here and must name at least three distinct Checker addresses Sapper runs. A contract its owner has not opened to outside operators draws only those, for replays and for dispute votes, so six of them staked give every closed contract a three-Checker vote.
 
 After deployment:
 - `OWNER` calls `acceptOwnership()` on `SapperScope`, `SapperBurnBuffer`, `SapperBountyPot`, `SapperCheckerNet`, `SapperSettlementGate`, `SapperReceiptLog` and `SapperOperators`;
