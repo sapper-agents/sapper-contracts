@@ -88,6 +88,16 @@ What each transition does to the finding's lock in the pot:
 
 A finding is a duplicate when an earlier finding with the same client, target, chain id and root cause hash was rated and has not been rejected through a dispute.
 
+## Reference
+
+- **`Severity`**: `Low = 0`, `Medium = 1`, `High = 2`, `Critical = 3`. Price and bond tables list the tiers the other way round, Critical first, as in `setTable((crit, high, med, low))`.
+- **`Ruling`**: `Keep = 0`, `Lower = 1`, `Duplicate = 2`, the ballots of a dispute vote.
+- **`claim`** is on `SapperSettlementGate`, called by the keeper or, for an outside operator, by `SapperOperators`: `claim(findingId, target, chainId, forkBlock, bundleHash, breakerOperator, agentId, tier)`.
+  - `forkBlock` is the block of `chainId` the reproduction forks from. The gate records it on the finding and in `FindingClaimed`.
+  - `agentId` is the Breaker's ERC-8004 agent. Zero means none, and the settlement then posts no validation response.
+  - `tier` sets the round size: 0, 1 or 2 draws 3, 4 or 5 Checkers.
+- **`settle(findingId)` and `reclaimExpired(findingId)`** are on `SapperBountyPot`, not the gate. Anyone may call them.
+
 ## Money flow
 
 1. **Fund.** A client calls `fund(amount)` after an ERC-20 approval, or `fundWithPermit` with an EIP-2612 signature. The amount joins the client's unlocked balance.
