@@ -74,6 +74,7 @@ contract SapperBountyPot is ISapperBountyPot, Ownable2Step, ReentrancyGuard {
     error LockExpired(bytes32 findingId);
     error NotExpired(bytes32 findingId);
     error BadSplit();
+    error UnorderedTable();
 
     modifier onlyGate() {
         if (msg.sender != address(gate)) revert NotGate();
@@ -99,7 +100,9 @@ contract SapperBountyPot is ISapperBountyPot, Ownable2Step, ReentrancyGuard {
         _fund(amount);
     }
 
+    /// @notice Each price must be at most the one above it, as the gate's bond tiers are.
     function setTable(Table calldata t) external {
+        if (t.high > t.crit || t.med > t.high || t.low > t.med) revert UnorderedTable();
         Pot storage p = _pots[msg.sender];
         p.table = t;
         p.customTable = true;

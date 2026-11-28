@@ -94,11 +94,10 @@ contract SettlementHandler is Test {
 
     function setTable(uint256 c, uint128 crit, uint128 high, uint128 med) external {
         vm.prank(clients[c % clients.length]);
-        pot.setTable(
-            ISapperBountyPot.Table(
-                uint128(bound(crit, 0, 20_000e6)), uint128(bound(high, 0, 8_000e6)), uint128(bound(med, 0, 2_000e6)), 0
-            )
-        );
+        crit = uint128(bound(crit, 0, 20_000e6));
+        high = uint128(bound(high, 0, crit < 8_000e6 ? crit : 8_000e6));
+        med = uint128(bound(med, 0, high < 2_000e6 ? high : 2_000e6));
+        pot.setTable(ISapperBountyPot.Table(crit, high, med, 0));
     }
 
     function claim(uint256 c) external {

@@ -91,7 +91,7 @@ A finding is a duplicate when an earlier finding with the same client, target, c
 ## Money flow
 
 1. **Fund.** A client calls `fund(amount)` after an ERC-20 approval, or `fundWithPermit` with an EIP-2612 signature. The amount joins the client's unlocked balance.
-2. **Price.** `setTable(crit, high, med, low)` sets the client's prices in token units. Without a custom table the defaults are 10,000, 2,500, 500 and 0 dollars of the six-decimal stablecoin the pot holds.
+2. **Price.** `setTable(crit, high, med, low)` sets the client's prices in token units. Each price must be at most the one above it. Without a custom table the defaults are 10,000, 2,500, 500 and 0 dollars of the six-decimal stablecoin the pot holds.
 3. **Provisional lock.** When a finding is claimed, the gate locks the client's price for the severity the Breaker bonded, capped by the unlocked balance at that moment. A client cannot withdraw a locked amount, so funds cannot leave between claim and rating. Claims lock in the order they arrive.
 4. **Replay.** The drawn Checkers commit, then reveal. Anyone can call `finalize` once every Checker has revealed or the reveal window has closed. A failed or undecided replay releases the lock immediately.
 5. **Rate.** The keeper sets severity, root cause and the worker split. The lock can only go down: it is priced against the table frozen at claim, never re-reads the unlocked balance, and the excess returns to the client at once. Rating opens a review period of `reviewWindow` (72 hours by default).

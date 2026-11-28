@@ -346,9 +346,10 @@ contract SapperSettlementGateVoteTest is Fixture {
     ) public {
         _morecheckers(5);
         funded = uint96(bound(funded, 0, 1e15));
-        ISapperBountyPot.Table memory t = ISapperBountyPot.Table(
-            uint128(bound(crit, 0, 2e15)), uint128(bound(high, 0, 2e15)), uint128(bound(med, 0, 2e15)), uint128(bound(low, 0, 2e15))
-        );
+        crit = uint128(bound(crit, 0, 2e15));
+        high = uint128(bound(high, 0, crit));
+        med = uint128(bound(med, 0, high));
+        ISapperBountyPot.Table memory t = ISapperBountyPot.Table(crit, high, med, uint128(bound(low, 0, med)));
         _fund(client, funded);
         _table(t.crit, t.high, t.med, t.low);
         Severity r = Severity(bound(rated, 0, 3));

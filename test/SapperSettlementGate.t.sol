@@ -527,7 +527,7 @@ contract SapperSettlementGateTest is Fixture {
         funded = uint96(bound(funded, 1, 1e14));
         open = uint8(bound(open, 0, 3));
         _fund(client, funded);
-        _table(uint128(funded) / 4, uint128(funded) / 8, 1, 0);
+        _table(uint128(funded) / 4, uint128(funded) / 8, uint128(funded) / 16, 0);
 
         for (uint256 i; i < open; ++i) {
             bytes32 id = keccak256(abi.encode("locked", i));

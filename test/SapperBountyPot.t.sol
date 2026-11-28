@@ -39,6 +39,25 @@ contract SapperBountyPotTest is Test {
         assertEq(t.low, 0);
     }
 
+    /// A High price above Critical would lock the Critical price for a High claim, since a claim
+    /// locks Critical first and rating only lowers it. Each tier is at most the one above.
+    function test_setTableRejectsATierPricedAboveTheOneOverIt() public {
+        ISapperBountyPot.Table[3] memory bad = [
+            ISapperBountyPot.Table(100e6, 5_000e6, 50e6, 0),
+            ISapperBountyPot.Table(5_000e6, 100e6, 500e6, 0),
+            ISapperBountyPot.Table(5_000e6, 500e6, 100e6, 101e6)
+        ];
+        for (uint256 i; i < bad.length; ++i) {
+            vm.prank(client);
+            vm.expectRevert(SapperBountyPot.UnorderedTable.selector);
+            pot.setTable(bad[i]);
+        }
+        assertEq(pot.table(client).crit, 10_000e6);
+
+        _setTable(client, ISapperBountyPot.Table(700e6, 700e6, 700e6, 700e6));
+        assertEq(pot.table(client).low, 700e6);
+    }
+
     function test_fundAndWithdraw() public {
         _fund(client, 1_000e6);
         assertEq(pot.unlockedBalance(client), 1_000e6);
@@ -80,7 +99,12 @@ contract SapperBountyPotTest is Test {
         locks = uint8(bound(locks, 0, 6));
         _fund(client, funded);
         _fund(other, funded);
-        _setTable(client, ISapperBountyPot.Table(uint128(funded) / 3 + 1, uint128(funded) / 5, 7, 1));
+        _setTable(
+            client,
+            ISapperBountyPot.Table(
+                uint128(funded) / 3 + 1, uint128(funded) / 5, uint128(funded) / 7, uint128(funded) / 11
+            )
+        );
 
         for (uint256 i; i < locks; ++i) {
             gate.lock(keccak256(abi.encode("c", i)), client, _expiry());
@@ -108,7 +132,7 @@ contract SapperBountyPotTest is Test {
     ) public {
         funded = uint96(bound(funded, 0, 1e15));
         crit = uint128(bound(crit, 0, 2e15));
-        high = uint128(bound(high, 0, 2e15));
+        high = uint128(bound(high, 0, crit));
         count = uint8(bound(count, 1, 12));
         _fund(client, funded);
         _setTable(client, ISapperBountyPot.Table(crit, high, high / 2, 0));

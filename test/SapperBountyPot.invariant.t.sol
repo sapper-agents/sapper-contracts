@@ -53,14 +53,10 @@ contract PotHandler is Test {
 
     function setTable(uint256 c, uint128 crit, uint128 high, uint128 med, uint128 low) external {
         vm.prank(clients[c % 3]);
-        pot.setTable(
-            ISapperBountyPot.Table(
-                uint128(bound(crit, 0, 1e13)),
-                uint128(bound(high, 0, 1e13)),
-                uint128(bound(med, 0, 1e13)),
-                uint128(bound(low, 0, 1e13))
-            )
-        );
+        crit = uint128(bound(crit, 0, 1e13));
+        high = uint128(bound(high, 0, crit));
+        med = uint128(bound(med, 0, high));
+        pot.setTable(ISapperBountyPot.Table(crit, high, med, uint128(bound(low, 0, med))));
     }
 
     function lock(uint256 c, uint64 ttl) external {
