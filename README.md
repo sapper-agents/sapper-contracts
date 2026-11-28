@@ -235,7 +235,7 @@ The verifier can only cite findings the settlement gate has on record for the bo
 | Only a target's controller can put it in scope. | Control is read from the target or proven by the controller's signature. | `testFuzz_optIn_rejectsStranger`, `test_optIn_signatureMustComeFromController`, `test_remote_attesterCannotBeSkippedWithOwnerEcho` |
 | A target's new owner can stop disclosures to the client before it. | `optOut` accepts the recorded client, or anyone the target on this chain names as its controller now. | `test_aNewControllerOptsAStaleEntryOut`, `test_theRecordedClientStillOptsOutAfterAHandover`, `test_controllingTheSameAddressHereDoesNotOptOutARemoteEntry` |
 
-`SapperBoost`, `SapperFixBond` and `SaprLock` have their own unit, fuzz and invariant suites in `test/`.
+`SapperBoost` and `SapperFixBond` have their own unit, fuzz and invariant suites in `test/`, and `SaprLock` its own unit and fuzz tests.
 
 ## Roles
 
@@ -312,7 +312,7 @@ Cannot act while a vote is open or after one decided, after its window, or on a 
 
 ## Known properties
 
-- **Checker draw.** The seed is the hash of the chain's own block that held the request. A claimant can no longer try finding ids or blocks against a hash it already has. What remains: the sequencer builds that block and can influence its hash, and a claimant whose transaction is the only one in its block could try to predict the hash by simulating the block exactly; a wrong prediction costs it the bond and, for an operator, stake. If nobody calls `draw` for 256 blocks the seed moves to a newer block, so a claimant gains a second draw only when every other caller, the keeper included, stays away that long.
+- **Checker draw.** The seed is the hash of the chain's own block that held the request. A claimant cannot try finding ids or blocks against a hash it already has. What remains: the sequencer builds that block and can influence its hash, and a claimant whose transaction is the only one in its block could try to predict the hash by simulating the block exactly; a wrong prediction costs it the bond and, for an operator, stake. If nobody calls `draw` for 256 blocks the seed moves to a newer block, so a claimant gains a second draw only when every other caller, the keeper included, stays away that long.
 - **Sapper-run flags.** The Checker net's owner decides which Checkers count as Sapper-run. A contract that is not open relies on that list being right, and needs at least three flagged, eligible Checkers besides its client for a claim to be accepted.
 - **The keeper names the payees.** The gate pays the workers the keeper lists at rating. For an operator's finding the keeper lists that operator; the contracts do not enforce it.
 - **Concurrent claims share one pot.** Each claim locks against the unlocked balance at its own claim time, so a claim made while earlier claims hold the balance can lock less, or nothing. Rating never tops a lock up. A confirmed finding with an empty lock settles as confirmed and unpaid.
