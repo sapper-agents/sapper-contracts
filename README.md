@@ -22,7 +22,7 @@ Solidity 0.8.24 against OpenZeppelin 5.4. None of the Sapper contracts is upgrad
 
 Current settings: review window 72 hours, rating window 7 days, settlement grace 14 days, minimum Checker stake 0.05 USDG. The full record is in [`deployments/4663.json`](deployments/4663.json). The [v1.0.0 README](https://github.com/sapper-agents/sapper-contracts/blob/v1.0.0/README.md) describes those contracts as deployed: the dispute resolver decides disputes, Checkers are drawn in the claim's own transaction, and claims carry no bond.
 
-**Elysium (chain id 99901): written for the Elysium release.** The code on `main` is the version Sapper deploys there, with bounty pots in USDC and Checkers staking $SAPR. Compared with v1.0.0 it adds claim bonds, a stake-weighted Checker vote on disputes, a Checker draw made in a later block, outside Breaker operators, boosts, fix bonds, a job escrow and the team token lock. None of it is deployed yet, so this repository holds no Elysium addresses. They will appear in `deployments/99901.json` when it is.
+**Elysium (chain id 99901): not deployed yet.** The code on `main` is the version for Elysium, with bounty pots in USDC and Checkers staking $SAPR. Compared with v1.0.0 it adds claim bonds, a stake-weighted Checker vote on disputes, a Checker draw made in a later block, outside Breaker operators, boosts, fix bonds, a job escrow and the team token lock. Its addresses go in `deployments/99901.json` when it is deployed.
 
 ## Contracts
 
