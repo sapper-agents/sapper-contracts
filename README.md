@@ -37,7 +37,7 @@ Current settings: review window 72 hours, rating window 7 days, settlement grace
 | `SapperFixBond` | A client locks $SAPR behind a public promise to fix confirmed findings within a deadline it picks. A fix proven by replay inside the deadline costs nothing; a late one forfeits part of the bond to the treasury. | Elysium release |
 | `SapperJobs` | [ERC-8183](https://eips.ethereum.org/EIPS/eip-8183) escrow for hiring a one-off scan. The client funds the job; the evaluator completes it, paying the full budget to the treasury with no fee, or rejects it and the client is refunded. | Elysium release |
 | `SaprLock` | Team $SAPR on a public vesting schedule (OpenZeppelin `VestingWalletCliff`). Nothing vests before the cliff, nothing can revoke the schedule, and anyone can release vested tokens to the beneficiary. | Elysium release |
-| `SapperBurnBuffer` | Receives the 5% burn share as pot earnings and holds it until a buy-and-burn path exists. | live (v1.0.0) |
+| `SapperBurnBuffer` | Receives 5% of every settlement as pot earnings and holds it until its owner releases it. | live (v1.0.0) |
 | `SapperValidationRegistry` | Minimal ERC-8004 validation registry bound to an existing identity registry. | live (v1.0.0) |
 | `SapperReceiptLog` | Write-once log of one Merkle root of step receipts per scan job. | live (v1.0.0) |
 
@@ -158,6 +158,7 @@ Every claim is backed by a bond from the Breaker operator in the Checker net's s
 - **Close and slash.** Once the gate has settled, rejected or expired the finding, anyone calls `close(findingId)`. It frees the operator's claim slot, counts a settled finding, and takes `slashBps` (10% by default, at most 50%) of the operator's stake when the replay round ended with a majority that failed it. A round without a majority, a duplicate and a lowered severity cost no stake; the gate's bond rules already apply to them. Slashed stake accrues in `slashed` until anyone calls `collectSlashed`, which sends it to the Checker net's treasury.
 - **Leave.** `requestUnregister` needs every claim closed and starts the Checker net's cooldown, during which the operator cannot claim. `unregister` returns the whole stake after it. `cancelUnregister` stops the exit.
 - **The whole network.** The gate accepts the registry's claims, and reads each contract's switch, only while `gate.operators()` is the registry. The gate's owner sets it with `setOperators`; the zero address closes every contract to outside operators without touching open findings. The guardian's pause stops their new claims too.
+- **Switch and gate.** While `gate.operators()` is not the registry, `isOpen` still reports each client's switch, but the gate treats every contract as closed: only the keeper claims, and every round draws Sapper-run Checkers only.
 
 The registry's token balance always equals `totalStaked + slashed`.
 
@@ -376,6 +377,31 @@ A numeric setting past its contract's limit stops the deploy before anything is 
 
 On Robinhood Chain, USDG is `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` and the ERC-8004 identity registry is `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
 
+After deployment:
+- when `OWNER` is set, it calls `acceptOwnership()` on `SapperScope`, `SapperBurnBuffer`, `SapperBountyPot`, `SapperCheckerNet`, `SapperSettlementGate`, `SapperReceiptLog` and `SapperOperators`, and the deploying account owns them until it does;
+- unless the deploy ran with `OPEN_OPERATORS=true`, the gate's owner calls `setOperators(SapperOperators)` when clients may start opening contracts to outside operators;
+- the Checker net's owner calls `setSapperRun(checker, true)` for every Checker Sapper runs that `SAPPER_CHECKERS` did not name;
+- the owner of each Breaker agent identity calls `setApprovalForAll(gate, true)` on the identity registry so settlements post validation responses.
+
+### On a local chain
+
+`test/mocks/Mocks.sol` has `MockUSDG`, a six-decimal token anyone can mint. Mint before the deploy: the claim bonds are shares of the stake token's supply, and a token without one is refused. With `anvil` on its default port and its first five accounts as deployer, treasury, keeper, guardian and resolver:
+
+```sh
+export ETH_RPC_URL=http://127.0.0.1:8545
+KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 # anvil account 0
+TOKEN=$(forge create test/mocks/Mocks.sol:MockUSDG --private-key $KEY --broadcast --json | jq -r .deployedTo)
+cast send $TOKEN "mint(address,uint256)" 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 1000000000000 --private-key $KEY
+SETTLEMENT_TOKEN=$TOKEN \
+TREASURY=0x70997970C51812dc3A010C7d01b50e0d17dc79C8 \
+KEEPER=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC \
+GUARDIAN=0x90F79bf6EB2c4f870365E785982E1f101E93b906 \
+RESOLVER=0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65 \
+  forge script script/Deploy.s.sol --rpc-url $ETH_RPC_URL --broadcast --private-key $KEY
+```
+
+The addresses are written to `deployments/31337.json`. The mint gives account 0 a million tokens, which puts the Critical claim bond at 500. `MockSapr` in the same file is an 18-decimal token for the boost and fix bond scripts.
+
 ### Elysium
 
 `script/DeployElysium.s.sol` is the Elysium deployment. It settles in Elysium's USDC (`0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`, six decimals, EIP-2612 permit), takes $SAPR as the Checker stake with a minimum of 0.1% of its total supply, deploys a new identity registry because Elysium has none, and keeps the broadcasting account as owner, guardian and dispute resolver. It refuses to run on any other chain.
@@ -389,11 +415,7 @@ The treasury is a Safe 1.4.1 on Elysium, set by `TREASURY_SAFE_OWNERS` (comma-se
 
 `SAPPER_CHECKERS` is required here and must name at least three distinct Checker addresses Sapper runs. A contract its owner has not opened to outside operators draws only those, for replays and for dispute votes, so six of them staked give every closed contract a three-Checker vote.
 
-After deployment:
-- `OWNER` calls `acceptOwnership()` on `SapperScope`, `SapperBurnBuffer`, `SapperBountyPot`, `SapperCheckerNet`, `SapperSettlementGate`, `SapperReceiptLog` and `SapperOperators`;
-- unless the deploy ran with `OPEN_OPERATORS=true`, the gate's owner calls `setOperators(SapperOperators)` when clients may start opening contracts to outside operators;
-- the Checker net's owner calls `setSapperRun(checker, true)` for every Checker Sapper runs that `SAPPER_CHECKERS` did not name;
-- the owner of each Breaker agent identity calls `setApprovalForAll(gate, true)` on the identity registry so settlements post validation responses.
+The deploying account owns every contract from the start, so of the steps after deployment above, all but the first apply.
 
 ### Boosts, fix bonds and jobs
 
