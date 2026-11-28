@@ -318,7 +318,7 @@ Cannot act while a vote is open or after one decided, after its window, or on a 
 - **Frozen payees.** Earnings are paid only to the payee's own address. If the token issuer freezes that address, its credit stays in the pot until the freeze lifts; other payees are unaffected.
 - **Direct transfers.** Tokens sent to the pot without `fund` are credited to no one and cannot be recovered. The balance then exceeds the tracked total by that amount. The same holds for tokens sent to `SapperJobs` outside `fund`.
 - **Owner reach.** The owner cannot move funds, but it appoints the keeper and the dispute resolver, who decide ratings and dispute outcomes within the limits above.
-- **Rating window sizing.** `ratingWindow` has to exceed a full Checker round (commit plus reveal, at most two days) plus the time needed to rate. A claim that is not rated in time refunds to the client.
+- **Rating window sizing.** `ratingWindow` has to exceed a full Checker round (commit plus reveal, at most two days) plus the time needed to rate. A claim that is not rated in time refunds to the client. The deploy scripts refuse a `RATING_WINDOW` under two days.
 - **Slashed stake.** `finalize` transfers slashed stake to the Checker net's treasury. If the token freezes that address, rounds with a slash cannot finalize until the owner sets a new treasury.
 - **Dispute votes are unpaid.** Voters earn nothing extra; the stick is the slash. The settlement's 5% Checker share still goes to the replay majority.
 - **Bond token freezes.** Bonds are in the Checker net's stake token. If that token freezes an operator or the pot's treasury, their bond credit or `collectSlashedBonds` waits; no finding, refund or withdrawal does.
@@ -339,7 +339,7 @@ forge build
 forge test
 ```
 
-Fuzz tests run 1,000 cases and invariant tests run 256 sequences of 64 calls, as set in `foundry.toml`. The fork tests in `test/fork` run against Elysium when `ELYSIUM_RPC_URL` is set and against Robinhood Chain when `RH_RPC_URL` is set, and are skipped otherwise:
+Fuzz tests run 1,000 cases and invariant tests run 256 sequences of 64 calls, as set in `foundry.toml`. The deploy tests write their files under `out/test-deployments/`, so a `deployments/31337.json` from a local deploy survives `forge test`. The fork tests in `test/fork` run against Elysium when `ELYSIUM_RPC_URL` is set and against Robinhood Chain when `RH_RPC_URL` is set, and are skipped otherwise:
 
 ```sh
 ELYSIUM_RPC_URL=https://rpc.elysium.kinetiq.xyz forge test --match-path "test/fork/*"
@@ -347,7 +347,7 @@ ELYSIUM_RPC_URL=https://rpc.elysium.kinetiq.xyz forge test --match-path "test/fo
 
 ## Deployment
 
-`script/Deploy.s.sol` deploys the eight core contracts (scope, burn buffer, pot, Checker net, gate, receipt log, validation registry and operator registry), connects the pot and the Checker net to the gate, applies optional settings, offers ownership to `OWNER` when it is set, and writes the addresses and settings to `deployments/<chainId>.json`. Without `IDENTITY_REGISTRY` it first deploys the ERC-8004 reference identity registry from `vendor/erc-8004` and takes agent id 0, which the gate reads as "no agent".
+`script/Deploy.s.sol` deploys the eight core contracts (scope, burn buffer, pot, Checker net, gate, receipt log, validation registry and operator registry), connects the pot and the Checker net to the gate, applies optional settings, offers ownership to `OWNER` when it is set, and writes the addresses and settings to `deployments/<chain id>.json`. Without `IDENTITY_REGISTRY` it first deploys the ERC-8004 reference identity registry from `vendor/erc-8004` and takes agent id 0, which the gate reads as "no agent".
 
 ```sh
 forge script script/Deploy.s.sol --rpc-url <rpc url> --broadcast <signer flags>
@@ -364,16 +364,17 @@ forge script script/Deploy.s.sol --rpc-url <rpc url> --broadcast <signer flags>
 | `CONTROL_ATTESTER` | no | zero address | Signer for opt-ins of targets on other chains. Zero disables them. |
 | `STAKE_TOKEN` | no | `SETTLEMENT_TOKEN` | Checker stake and claim bond token. |
 | `MIN_STAKE` | when `STAKE_TOKEN` is another token | `100000000` when staking the settlement token | Minimum free stake to be drawn, in token units. |
-| `RATING_WINDOW` | no | 7 days | Seconds a provisional lock lasts before rating, at most 30 days. |
-| `RESOLVER_WINDOW` | no | 3 days | Seconds the dispute resolver has after a vote without quorum, at most 14 days. |
+| `RATING_WINDOW` | no | 7 days | Seconds a provisional lock lasts before rating: at least 2 days, a replay round with both Checker windows at their longest, and at most 30 days. |
+| `RESOLVER_WINDOW` | no | 3 days | Seconds the dispute resolver has after a vote without quorum, above zero and at most 14 days. |
 | `OPEN_OPERATORS` | no | `false` | `true` sets the registry on the gate at deploy, so registered operators can claim from the start. Otherwise the owner opens them later with `setOperators`. |
 | `OPERATOR_SLASH_BPS` | no | `1000` | Share of an operator's stake a failed replay costs, at most 5000. |
-| `OPERATOR_MAX_OPEN_CLAIMS` | no | `4` | Claims one operator may have open at a time. |
+| `OPERATOR_MAX_OPEN_CLAIMS` | no | `4` | Claims one operator may have open at a time, at least 1. |
 | `SAPPER_CHECKERS` | no | none | Comma-separated Checker addresses flagged Sapper-run at deploy, each non-zero and named once. Without at least three staked ones, no claim on a closed contract is accepted. |
 | `OWNER` | no | deployer | Receives a two-step ownership offer for the seven owned contracts, and ownership of an identity registry the deploy creates. |
-| `DEPLOYMENT_NAME` | no | chain id | Output file name under `deployments/`. |
+| `DEPLOYMENT_NAME` | no | chain id | Output file name, without `.json`. |
+| `DEPLOYMENTS_DIR` | no | `deployments` | Directory for the output file, under the project root. `fs_permissions` in `foundry.toml` lets scripts write under `deployments/` and `out/test-deployments/`. |
 
-A numeric setting past its contract's limit stops the deploy before anything is sent, and one too large for its field names the variable in `OutOfRange`. The claim bond tiers default to shares of the stake token's supply at deploy, so the deploy refuses a stake token without one. The deployment JSON records the tiers with the bond token, `resolverWindow`, the registry's address and settings, and whether operators are open.
+Every setting is checked before anything is sent. A variable that is set has to parse as its type, so an address one digit short, a list separated by anything but commas, `yes` for a boolean or `3d` for a number stops the deploy, where an unset variable takes its default. A missing required setting stops it with `MissingSetting`, a zero address for a role or the treasury with `ZeroSetting`, a number outside the bounds its contract's setter applies with `OutOfRange` or `BelowMinimum`, and a token or registry address without code with `NotAContract`, each naming the variable. The claim bond tiers default to shares of the stake token's supply at deploy, so the deploy refuses a stake token without one. The deployment JSON records the tiers with the bond token, `resolverWindow`, the registry's address and settings, and whether operators are open.
 
 On Robinhood Chain, USDG is `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` and the ERC-8004 identity registry is `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
 
@@ -419,15 +420,15 @@ The deploying account owns every contract from the start, so of the steps after 
 
 ### Boosts, fix bonds and jobs
 
-Each has its own script, which reads the gate and treasury from `deployments/<name>.json` when it exists and writes its address beside it:
+Each has its own script, which reads the gate and treasury from the suite's deployment file when it exists and writes its own file beside it:
 
 | Script | Required | Optional | Writes |
 |---|---|---|---|
-| `script/DeployBoost.s.sol` | `SAPR_TOKEN` | `GATE`, `BOOST_NOTICE` (7 days), `BOOST_EXIT_WINDOW` (3 days), `BOOST_MAX_OPEN` (120 days, the gate's longest path from claim to settlement at its limits, and refused below it) | `deployments/<name>.boost.json` |
-| `script/DeployFixBond.s.sol` | `SAPR_TOKEN` | `GATE`, `VERIFIER` (the keeper), `TREASURY`, `OWNER` | `deployments/<name>.fix-bond.json` |
-| `script/DeployJobs.s.sol` | `PROVIDER`, `EVALUATOR`, `TREASURY` | `PAYMENT_TOKEN` (Elysium USDC on 99901), `HOME_CHAIN_ID` | `deployments/<name>.jobs.json` |
+| `script/DeployBoost.s.sol` | `SAPR_TOKEN` (18 decimals) | `GATE`, `BOOST_NOTICE` (7 days), `BOOST_EXIT_WINDOW` (3 days), `BOOST_MAX_OPEN` (120 days, the gate's longest path from claim to settlement at its limits, and refused below it) | `deployments/<name>.boost.json` |
+| `script/DeployFixBond.s.sol` | `SAPR_TOKEN` (18 decimals) | `GATE`, `VERIFIER` (the keeper), `TREASURY`, `OWNER` | `deployments/<name>.fix-bond.json` |
+| `script/DeployJobs.s.sol` | `PROVIDER`, `EVALUATOR`, `TREASURY` | `PAYMENT_TOKEN` (Elysium USDC on 99901), `HOME_CHAIN_ID` (99901) | `deployments/<name>.jobs.json` |
 
-`DeployJobs` refuses to run on a chain other than `HOME_CHAIN_ID`, and `PROVIDER` must differ from `TREASURY`.
+`DeployJobs` runs only on `HOME_CHAIN_ID`, which is Elysium unless set, so a deploy on a local chain sets `HOME_CHAIN_ID=31337`. `PROVIDER` must differ from `TREASURY`. `DeployBoost` and `DeployFixBond` take $SAPR, which has 18 decimals, and refuse a token with any other number with `WrongDecimals(token, decimals, 18)`.
 
 ## Related
 
