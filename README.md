@@ -216,6 +216,7 @@ The verifier can only cite findings the settlement gate has on record for the bo
 | The provider key never holds a budget. | `complete` transfers to the immutable `treasury`, never to the provider. | `test_completeForwardsTheBudgetToTheTreasury`, `invariant_everyUnitIsAccountedFor`, `testFuzz_conservation` |
 | The escrow holds exactly the open budgets. | Funding measures the balance it receives; completion and refunds move the full budget once. | `invariant_escrowHoldsExactlyOpenBudgets`, `invariant_everyUnitIsAccountedFor`, `testFuzz_conservation` |
 | Only a target's controller can put it in scope. | Control is read from the target or proven by the controller's signature. | `testFuzz_optIn_rejectsStranger`, `test_optIn_signatureMustComeFromController`, `test_remote_attesterCannotBeSkippedWithOwnerEcho` |
+| A target's new owner can stop disclosures to the client before it. | `optOut` accepts the recorded client, or anyone the target on this chain names as its controller now. | `test_aNewControllerOptsAStaleEntryOut`, `test_theRecordedClientStillOptsOutAfterAHandover`, `test_controllingTheSameAddressHereDoesNotOptOutARemoteEntry` |
 
 `SapperBoost`, `SapperFixBond` and `SaprLock` have their own unit, fuzz and invariant suites in `test/`.
 
@@ -286,7 +287,7 @@ Cannot act while a vote is open or after one decided, after its window, or on a 
 
 ### Clients, Checkers and anyone
 
-- A **client** funds its pot, sets its table, withdraws its unlocked balance, opts targets in and out, opens or closes each of them to outside operators, and disputes a rated finding once during its review period.
+- A **client** funds its pot, sets its table, withdraws its unlocked balance, opts targets in and out, opens or closes each of them to outside operators, and disputes a rated finding once during its review period. Whoever controls a target on this chain now can also opt it out, so a new owner can stop disclosures to the client before it.
 - A **Breaker operator** bonds each claim before it is submitted, can cancel a bond no claim used, and withdraws returned bonds.
 - A **Checker** stakes, commits and reveals in replay rounds and dispute votes. A Checker that votes against the majority or fails to reveal loses 10% of its stake to the Checker net's treasury, and three strikes remove it from the pool. Stake can be withdrawn after the cooldown and only while the Checker has no open round or vote. Joining the pool takes at least the minimum stake. A withdrawal that leaves less than the minimum takes the Checker out of the pool until it stakes back up to it, and what is left can still be withdrawn in full, after a slash too.
 - An **operator** registers and stakes, bonds and claims its own findings, tops its stake up after a slash, and leaves after the cooldown.

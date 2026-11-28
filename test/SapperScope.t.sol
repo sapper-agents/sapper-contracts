@@ -215,6 +215,66 @@ contract SapperScopeTest is Test {
         assertEq(scope.entry(address(target), chain).client, other);
     }
 
+    /// The entry still names the client that opted in. Once control of the target has moved, the
+    /// new controller stops disclosures to that client without waiting for it.
+    function test_aNewControllerOptsAStaleEntryOut() public {
+        address next = makeAddr("next owner");
+        RoleTarget target = _handedOver(next);
+
+        vm.prank(makeAddr("stranger"));
+        vm.expectRevert(SapperScope.NotClient.selector);
+        scope.optOut(address(target), chain);
+
+        vm.expectEmit(address(scope));
+        emit SapperScope.OptedOut(address(target), chain, client);
+        vm.prank(next);
+        scope.optOut(address(target), chain);
+        assertFalse(scope.isInScope(address(target), chain));
+
+        vm.prank(next);
+        scope.optIn(address(target), chain, ROOT, makeAddr("new disclosure"), "");
+        assertEq(scope.entry(address(target), chain).client, next);
+    }
+
+    function test_theRecordedClientStillOptsOutAfterAHandover() public {
+        RoleTarget target = _handedOver(makeAddr("next owner"));
+        assertFalse(scope.controls(address(target), client));
+
+        vm.expectEmit(address(scope));
+        emit SapperScope.OptedOut(address(target), chain, client);
+        vm.prank(client);
+        scope.optOut(address(target), chain);
+        assertFalse(scope.isInScope(address(target), chain));
+    }
+
+    /// Control is read on this chain only, so a contract here at the same address proves nothing
+    /// about a remote target.
+    function test_controllingTheSameAddressHereDoesNotOptOutARemoteEntry() public {
+        address local = makeAddr("local owner");
+        address target = address(new OwnedTarget(local));
+        uint64 remote = 8453;
+        uint64 deadline = uint64(block.timestamp + 1 hours);
+        bytes memory sig = _sign(ATTESTER_KEY, _remoteDigest(target, remote, client, deadline, 0));
+        vm.prank(client);
+        scope.optIn(target, remote, ROOT, disclosure, abi.encode(deadline, sig));
+
+        vm.prank(local);
+        vm.expectRevert(SapperScope.NotClient.selector);
+        scope.optOut(target, remote);
+        assertTrue(scope.isInScope(target, remote));
+    }
+
+    function _handedOver(address next) internal returns (RoleTarget target) {
+        target = new RoleTarget(client);
+        vm.prank(client);
+        scope.optIn(address(target), chain, ROOT, disclosure, "");
+        vm.startPrank(client);
+        target.grantRole(0x00, next);
+        target.renounceRole(0x00, client);
+        vm.stopPrank();
+        assertTrue(scope.controls(address(target), next));
+    }
+
     function test_updatesAreClientOnly() public {
         address target = address(new OwnedTarget(client));
         vm.prank(client);

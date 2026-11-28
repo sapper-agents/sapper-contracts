@@ -90,9 +90,14 @@ contract SapperScope is ISapperScope, Ownable2Step, EIP712 {
         emit DisclosureUpdated(target, chainId, msg.sender, addr);
     }
 
+    /// @notice Takes a target out of scope. Its recorded client can, and so can whoever controls a
+    /// target on this chain now, so a new owner can stop disclosures to the one before.
     function optOut(address target, uint64 chainId) external {
-        _own(target, chainId).active = false;
-        emit OptedOut(target, chainId, msg.sender);
+        Entry storage e = _entries[_key(target, chainId)];
+        if (!e.active) revert NotInScope();
+        if (e.client != msg.sender && (chainId != block.chainid || !controls(target, msg.sender))) revert NotClient();
+        e.active = false;
+        emit OptedOut(target, chainId, e.client);
     }
 
     function setControlAttester(address attester) external onlyOwner {
