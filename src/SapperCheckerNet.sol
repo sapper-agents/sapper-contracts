@@ -165,6 +165,7 @@ contract SapperCheckerNet is ISapperCheckerNet, Ownable2Step, ReentrancyGuard {
     error GateAlreadySet();
     error Removed();
     error ExceedsFreeStake(uint256 free, uint256 requested);
+    error BelowMinStake(uint256 free, uint256 minStake);
     error NothingPending();
     error CooldownActive(uint64 unlockAt);
     error AssignedToOpenRound(uint32 openRounds);
@@ -209,9 +210,14 @@ contract SapperCheckerNet is ISapperCheckerNet, Ownable2Step, ReentrancyGuard {
         if (amount == 0) revert ZeroAmount();
         Checker storage c = _checkers[msg.sender];
         if (c.removed) revert Removed();
+        bool joining = _poolSlot[msg.sender] == 0;
+        // Every draw walks the whole pool, so an account joins it only with the minimum free stake.
+        if (joining && c.stake + amount - c.pending < minStake) {
+            revert BelowMinStake(c.stake + amount - c.pending, minStake);
+        }
         stakeToken.safeTransferFrom(msg.sender, address(this), amount);
         c.stake += amount;
-        if (_poolSlot[msg.sender] == 0) {
+        if (joining) {
             _pool.push(msg.sender);
             _poolSlot[msg.sender] = _pool.length;
         }
@@ -237,7 +243,8 @@ contract SapperCheckerNet is ISapperCheckerNet, Ownable2Step, ReentrancyGuard {
         c.pending = 0;
         c.unlockAt = 0;
         c.stake -= amount;
-        if (c.stake == 0) _leave(msg.sender);
+        // Stake left below the minimum leaves the pool with it, so every entry stands for the minimum.
+        if (c.stake < minStake) _leave(msg.sender);
         stakeToken.safeTransfer(msg.sender, amount);
         emit StakeWithdrawn(msg.sender, amount);
     }

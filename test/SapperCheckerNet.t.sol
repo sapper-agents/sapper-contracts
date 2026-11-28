@@ -35,8 +35,15 @@ contract SapperCheckerNetTest is Test {
         assertEq(net.checkerOf(c).stake, STAKE);
         assertEq(net.poolSize(), 1);
 
-        address small = _checker("small", MIN - 1);
+        address small = makeAddr("small");
+        usdg.mint(small, MIN - 1);
+        vm.startPrank(small);
+        usdg.approve(address(net), MIN - 1);
+        vm.expectRevert(abi.encodeWithSelector(SapperCheckerNet.BelowMinStake.selector, MIN - 1, MIN));
+        net.stake(MIN - 1);
+        vm.stopPrank();
         assertFalse(net.isEligible(small));
+        assertEq(net.poolSize(), 1);
     }
 
     function test_openRoundDrawsDistinctEligibleCheckers() public {
