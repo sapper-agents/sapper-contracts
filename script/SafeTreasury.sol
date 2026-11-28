@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Script} from "forge-std/Script.sol";
 
 interface ISafeProxyFactory {
-    function proxyCreationCode() external pure returns (bytes memory);
+    function proxyCreationCode() external view returns (bytes memory);
     function createProxyWithNonce(address singleton, bytes memory initializer, uint256 saltNonce)
         external
         returns (address proxy);

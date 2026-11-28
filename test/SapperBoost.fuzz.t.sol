@@ -212,8 +212,8 @@ contract SapperBoostFuzzTest is Test {
 
     /// Who controls a contract on another chain cannot be read here, so only its client is held back.
     function test_onAnotherChainOnlyTheClientIsHeldBack() public {
-        MockControl control = new MockControl();
-        findings.setScope(address(control));
+        MockControl remoteControl = new MockControl();
+        findings.setScope(address(remoteControl));
         SapperBoost remote = new SapperBoost(address(sapr), address(findings), NOTICE, EXIT, MAX_OPEN);
         sapr.mint(_actor(0), 900e18);
         vm.startPrank(_actor(0));
@@ -225,7 +225,7 @@ contract SapperBoostFuzzTest is Test {
         remote.checkpoint(id);
         uint16[3] memory weights = [uint16(4_000), 6_000, 0];
         (address[] memory workers,) = _payees(id, weights, 2, 0);
-        control.set(TARGET, workers[0], true);
+        remoteControl.set(TARGET, workers[0], true);
         findings.setClient(id, workers[1]);
         findings.set(id, SETTLED, 3);
 
