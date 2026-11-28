@@ -279,12 +279,12 @@ Can:
 Cannot:
 - claim without the named Breaker operator's bond, or spend a bond posted by anyone else;
 - lock more than the client's price for the bonded severity, or more than the client's unlocked balance at claim;
-- raise a lock or rate above the bonded severity, or rate once the lock has expired;
+- raise a lock, or rate once the lock has expired;
 - bring a settlement forward: for every caller, settlement waits for the review period and is blocked while a dispute is open;
 - claim while claims are paused or for a target that is not in scope;
 - touch withdrawals, earnings or refunds.
 
-The keeper chooses the severity and the worker split within these limits. The client's recourse is a dispute during the review period.
+The keeper chooses the severity and the worker split within these limits. The rating is capped at the bonded severity: a higher one is recorded as the bonded severity. The client's recourse is a dispute during the review period.
 
 ### Operators
 
