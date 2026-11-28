@@ -24,7 +24,7 @@ import {Settings} from "./Settings.sol";
 /// Optional env: IDENTITY_REGISTRY (an existing ERC-8004 identity registry; unset deploys the standard's
 /// reference registry behind its UUPS proxy), CONTROL_ATTESTER (0 disables remote opt-in), STAKE_TOKEN
 /// (defaults to SETTLEMENT_TOKEN), MIN_STAKE (atomic units; required when STAKE_TOKEN is another token,
-/// otherwise default 100e6), RATING_WINDOW (seconds, default 7 days, at most 30 days), RESOLVER_WINDOW
+/// otherwise default 100e6), RATING_WINDOW (seconds, default 7 days, 2 to 30 days), RESOLVER_WINDOW
 /// (seconds, default 3 days, at most 14 days), OWNER (receives a two-step ownership offer), DEPLOYMENT_NAME,
 /// DEPLOYMENTS_DIR (under the project root, default deployments), OPEN_OPERATORS (true lets registered
 /// operators claim from the start; otherwise the owner opens them later with gate.setOperators),
@@ -71,6 +71,7 @@ contract Deploy is Settings {
     uint256 public constant MAX_RATING_WINDOW = 30 days; // SapperSettlementGate.MAX_RATING_WINDOW
     uint256 public constant MAX_RESOLVER_WINDOW = 14 days; // SapperSettlementGate.MAX_RESOLVER_WINDOW
     uint256 public constant MAX_SLASH_BPS = 5_000; // SapperOperators.MAX_SLASH_BPS
+    uint256 public constant MAX_CHECKER_WINDOW = 1 days; // SapperCheckerNet.MAX_WINDOW
     /// @notice The gate's own windows, which an unset setting keeps.
     uint256 public constant DEFAULT_RATING_WINDOW = 7 days; // SapperSettlementGate.ratingWindow
     uint256 public constant DEFAULT_RESOLVER_WINDOW = 3 days; // SapperSettlementGate.resolverWindow
@@ -186,7 +187,9 @@ contract Deploy is Settings {
         _nonZero("KEEPER", c.keeper);
         _nonZero("GUARDIAN", c.guardian);
         _nonZero("RESOLVER", c.resolver);
-        _inRange("RATING_WINDOW", c.ratingWindow, 1, MAX_RATING_WINDOW);
+        // Rating waits for the replay round's commit and reveal windows, which the Checker net's owner can raise
+        // to MAX_CHECKER_WINDOW each, and an unrated claim refunds when its rating window ends.
+        _inRange("RATING_WINDOW", c.ratingWindow, 2 * MAX_CHECKER_WINDOW, MAX_RATING_WINDOW);
         _inRange("RESOLVER_WINDOW", c.resolverWindow, 1, MAX_RESOLVER_WINDOW);
         _inRange("OPERATOR_SLASH_BPS", c.operatorSlashBps, 0, MAX_SLASH_BPS);
         _inRange("OPERATOR_MAX_OPEN_CLAIMS", c.operatorMaxOpenClaims, 1, type(uint32).max);

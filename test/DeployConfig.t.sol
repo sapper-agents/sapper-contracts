@@ -172,6 +172,7 @@ contract DeployConfigTest is ScriptEnv {
         assertEq(script.MAX_RATING_WINDOW(), gate.MAX_RATING_WINDOW());
         assertEq(script.MAX_RESOLVER_WINDOW(), gate.MAX_RESOLVER_WINDOW());
         assertEq(script.MAX_SLASH_BPS(), SapperOperators(d.operators).MAX_SLASH_BPS());
+        assertEq(script.MAX_CHECKER_WINDOW(), SapperCheckerNet(d.checkerNet).MAX_WINDOW());
         assertEq(script.DEFAULT_RATING_WINDOW(), gate.ratingWindow());
         assertEq(script.DEFAULT_RESOLVER_WINDOW(), gate.resolverWindow());
     }
@@ -249,5 +250,20 @@ contract DeployConfigTest is ScriptEnv {
         script = new ConfiguredDeploy(c, p);
         vm.expectRevert(abi.encodeWithSelector(Deploy.NotAContract.selector, "IDENTITY_REGISTRY", c.identity));
         script.deploy("params-test");
+    }
+
+    /// A claim that cannot be rated before its rating window ends refunds, so the window has to outlast a
+    /// replay round with both Checker windows at their longest.
+    function test_aRatingWindowShorterThanACheckerRoundIsRefused() public {
+        Deploy.Config memory c = _base();
+        c.ratingWindow = 2 days - 1;
+        ConfiguredDeploy script = new ConfiguredDeploy(c, p);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.BelowMinimum.selector, "RATING_WINDOW", 2 days - 1, 2 days));
+        script.deploy("params-test");
+
+        c.ratingWindow = 2 days;
+        Deploy.Deployment memory d = new ConfiguredDeploy(c, p).deploy("params-test");
+        SapperCheckerNet net = SapperCheckerNet(d.checkerNet);
+        assertEq(SapperSettlementGate(d.gate).ratingWindow(), uint256(net.MAX_WINDOW()) * 2);
     }
 }

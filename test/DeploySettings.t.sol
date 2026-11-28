@@ -108,4 +108,11 @@ contract DeploySettingsTest is ScriptEnv {
         vm.expectRevert(abi.encodeWithSelector(Deploy.BelowMinimum.selector, "RESOLVER_WINDOW", 0, 1));
         script.run();
     }
+
+    function test_aZeroRatingWindowIsRefused() public {
+        (PrefixedDeploy script, string memory p) = _script("zero-rating-window");
+        _setEnv(p, "RATING_WINDOW", "0");
+        vm.expectRevert(abi.encodeWithSelector(Deploy.BelowMinimum.selector, "RATING_WINDOW", 0, 2 days));
+        script.run();
+    }
 }
