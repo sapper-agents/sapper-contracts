@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Script} from "forge-std/Script.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
@@ -22,15 +23,15 @@ import {Severity} from "../src/interfaces/ISapperBountyPot.sol";
 /// Required env: SETTLEMENT_TOKEN, TREASURY, KEEPER, GUARDIAN, RESOLVER.
 /// Optional env: IDENTITY_REGISTRY (an existing ERC-8004 identity registry; unset deploys the standard's
 /// reference registry behind its UUPS proxy), CONTROL_ATTESTER (0 disables remote opt-in), STAKE_TOKEN
-/// (defaults to SETTLEMENT_TOKEN), MIN_STAKE (atomic units, default 100e6), RATING_WINDOW (seconds,
-/// default 7 days, at most 30 days), RESOLVER_WINDOW (seconds, default 3 days, at most 14 days), OWNER
-/// (receives a two-step ownership offer), DEPLOYMENT_NAME, OPEN_OPERATORS (true lets registered operators
-/// claim from the start; otherwise the owner opens them later with gate.setOperators), OPERATOR_SLASH_BPS
-/// (default 1000, at most 5000), OPERATOR_MAX_OPEN_CLAIMS (default 4), SAPPER_CHECKERS (comma-separated
-/// checker addresses to flag as Sapper-run; a contract its client has not opened draws only these, so a
-/// deployment without them cannot open a round on a closed contract). The checker net is deployed before
-/// the gate, whose constructor sets the claim bonds from the stake token's supply: deploy once that supply
-/// exists.
+/// (defaults to SETTLEMENT_TOKEN), MIN_STAKE (atomic units; required when STAKE_TOKEN is another token,
+/// otherwise default 100e6), RATING_WINDOW (seconds, default 7 days, at most 30 days), RESOLVER_WINDOW
+/// (seconds, default 3 days, at most 14 days), OWNER (receives a two-step ownership offer), DEPLOYMENT_NAME,
+/// OPEN_OPERATORS (true lets registered operators claim from the start; otherwise the owner opens them later
+/// with gate.setOperators), OPERATOR_SLASH_BPS (default 1000, at most 5000), OPERATOR_MAX_OPEN_CLAIMS
+/// (default 4), SAPPER_CHECKERS (comma-separated checker addresses to flag as Sapper-run; a contract its
+/// client has not opened draws only these, so a deployment without them cannot open a round on a closed
+/// contract). The checker net is deployed before the gate, whose constructor sets the claim bonds from the
+/// stake token's supply: deploy once that supply exists.
 contract Deploy is Script {
     struct Deployment {
         address deployer;
@@ -66,6 +67,8 @@ contract Deploy is Script {
     }
 
     error OutOfRange(string setting, uint256 value, uint256 max);
+    error MinStakeRequired();
+    error EmptyStakeToken(address token);
 
     function run() external returns (Deployment memory) {
         return deploy(vm.envOr("DEPLOYMENT_NAME", string("")));
@@ -134,7 +137,8 @@ contract Deploy is Script {
         c.identity = vm.envOr("IDENTITY_REGISTRY", address(0));
         c.attester = vm.envOr("CONTROL_ATTESTER", address(0));
         c.stakeToken = vm.envOr("STAKE_TOKEN", c.settlementToken);
-        c.minStake = vm.envOr("MIN_STAKE", uint256(100e6));
+        // 100e6 is 100 units of a six-decimal stablecoin; any other stake token names its own minimum.
+        c.minStake = vm.envOr("MIN_STAKE", c.stakeToken == c.settlementToken ? uint256(100e6) : 0);
         c.ratingWindow = vm.envOr("RATING_WINDOW", uint256(0));
         c.resolverWindow = vm.envOr("RESOLVER_WINDOW", uint256(0));
         c.owner = vm.envOr("OWNER", address(0));
@@ -150,7 +154,12 @@ contract Deploy is Script {
 
     /// @dev Runs before anything is sent, so the narrowing casts in `deploy` cannot turn an oversized
     /// setting into a smaller one its contract accepts. The setters then apply their own limits.
-    function _check(Config memory c) internal pure {
+    function _check(Config memory c) internal view {
+        // The gate prices claim bonds from the stake token's supply, so a token without one bonds nothing.
+        if (c.stakeToken.code.length == 0 || IERC20(c.stakeToken).totalSupply() == 0) {
+            revert EmptyStakeToken(c.stakeToken);
+        }
+        if (c.minStake == 0) revert MinStakeRequired();
         _inRange("RATING_WINDOW", c.ratingWindow, type(uint64).max);
         _inRange("RESOLVER_WINDOW", c.resolverWindow, type(uint64).max);
         _inRange("OPERATOR_SLASH_BPS", c.operatorSlashBps, type(uint16).max);

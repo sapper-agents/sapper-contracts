@@ -131,4 +131,29 @@ contract DeployConfigTest is Test {
         assertEq(SapperOperators(d.operators).slashBps(), 5_000);
         assertEq(SapperOperators(d.operators).maxOpenClaims(), type(uint32).max);
     }
+
+    function test_aStakeTokenOtherThanTheStablecoinNeedsItsOwnMinimum() public {
+        MockUSDG sapr = new MockUSDG();
+        sapr.mint(address(this), 1_000_000e6);
+        Deploy.Config memory c = _base();
+        c.stakeToken = address(sapr);
+        c.minStake = 0;
+        ConfiguredDeploy script = new ConfiguredDeploy(c);
+        vm.expectRevert(Deploy.MinStakeRequired.selector);
+        script.deploy("params-test");
+    }
+
+    /// Claim bonds are shares of the stake token's supply, so a token with none would bond nothing.
+    function test_aStakeTokenWithoutASupplyIsRefused() public {
+        Deploy.Config memory c = _base();
+        c.stakeToken = address(new MockUSDG());
+        ConfiguredDeploy script = new ConfiguredDeploy(c);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.EmptyStakeToken.selector, c.stakeToken));
+        script.deploy("params-test");
+
+        c.stakeToken = makeAddr("not a token");
+        script = new ConfiguredDeploy(c);
+        vm.expectRevert(abi.encodeWithSelector(Deploy.EmptyStakeToken.selector, c.stakeToken));
+        script.deploy("params-test");
+    }
 }

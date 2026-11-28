@@ -346,7 +346,7 @@ forge script script/Deploy.s.sol --rpc-url <rpc url> --broadcast <signer flags>
 | `IDENTITY_REGISTRY` | no | a new reference registry | ERC-8004 identity registry the validation registry reads. |
 | `CONTROL_ATTESTER` | no | zero address | Signer for opt-ins of targets on other chains. Zero disables them. |
 | `STAKE_TOKEN` | no | `SETTLEMENT_TOKEN` | Checker stake and claim bond token. |
-| `MIN_STAKE` | no | `100000000` | Minimum free stake to be drawn, in token units. |
+| `MIN_STAKE` | when `STAKE_TOKEN` is another token | `100000000` when staking the settlement token | Minimum free stake to be drawn, in token units. |
 | `RATING_WINDOW` | no | 7 days | Seconds a provisional lock lasts before rating, at most 30 days. |
 | `RESOLVER_WINDOW` | no | 3 days | Seconds the dispute resolver has after a vote without quorum, at most 14 days. |
 | `OPEN_OPERATORS` | no | `false` | `true` sets the registry on the gate at deploy, so registered operators can claim from the start. Otherwise the owner opens them later with `setOperators`. |
@@ -356,7 +356,7 @@ forge script script/Deploy.s.sol --rpc-url <rpc url> --broadcast <signer flags>
 | `OWNER` | no | deployer | Receives a two-step ownership offer for the seven owned contracts, and ownership of an identity registry the deploy creates. |
 | `DEPLOYMENT_NAME` | no | chain id | Output file name under `deployments/`. |
 
-A numeric setting past its contract's limit stops the deploy before anything is sent, and one too large for its field names the variable in `OutOfRange`. The claim bond tiers default to shares of the stake token's supply at deploy, and the deployment JSON records them with the bond token, `resolverWindow`, the registry's address and settings, and whether operators are open.
+A numeric setting past its contract's limit stops the deploy before anything is sent, and one too large for its field names the variable in `OutOfRange`. The claim bond tiers default to shares of the stake token's supply at deploy, so the deploy refuses a stake token without one. The deployment JSON records the tiers with the bond token, `resolverWindow`, the registry's address and settings, and whether operators are open.
 
 On Robinhood Chain, USDG is `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` and the ERC-8004 identity registry is `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
 

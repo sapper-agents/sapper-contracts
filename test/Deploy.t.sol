@@ -23,6 +23,7 @@ contract DeployTest is Test {
 
     function setUp() public {
         usdg = address(new MockUSDG());
+        MockUSDG(usdg).mint(address(this), 1_000_000e6);
         identity = address(new MockIdentity());
         vm.setEnv("SETTLEMENT_TOKEN", vm.toString(usdg));
         vm.setEnv("TREASURY", vm.toString(treasury));
@@ -87,7 +88,7 @@ contract DeployTest is Test {
         assertEq(vm.parseJsonUint(json, ".settleGrace"), 14 days);
         assertEq(vm.parseJsonUint(json, ".resolverWindow"), 3 days);
         assertEq(vm.parseJsonAddress(json, ".bondToken"), usdg);
-        assertEq(vm.parseJsonUint(json, ".bondCritical"), 0);
+        assertEq(vm.parseJsonUint(json, ".bondCritical"), 500e6);
         assertEq(address(gate.bondToken()), usdg);
         assertEq(vm.parseJsonAddress(json, ".SapperOperators"), d.operators);
         assertEq(vm.parseJsonBool(json, ".operatorsOpen"), false);
@@ -99,6 +100,11 @@ contract DeployTest is Test {
         MockUSDG sapr = new MockUSDG();
         sapr.mint(address(this), 1_000_000_000e6);
         vm.setEnv("STAKE_TOKEN", vm.toString(address(sapr)));
+        // 100e6 is a minimum only for the six-decimal stablecoin, so another stake token names its own.
+        Deploy unpriced = new Deploy();
+        vm.expectRevert(Deploy.MinStakeRequired.selector);
+        unpriced.run();
+        vm.setEnv("MIN_STAKE", vm.toString(uint256(1_000_000e6)));
         vm.setEnv("OPEN_OPERATORS", "true");
         vm.setEnv("OPERATOR_SLASH_BPS", "2000");
         vm.setEnv("OPERATOR_MAX_OPEN_CLAIMS", "2");
@@ -107,6 +113,7 @@ contract DeployTest is Test {
         Deploy.Deployment memory e = new Deploy().run();
         assertEq(SapperSettlementGate(e.gate).operators(), e.operators);
         assertEq(address(SapperOperators(e.operators).stakeToken()), address(sapr));
+        assertEq(SapperCheckerNet(e.checkerNet).minStake(), 1_000_000e6);
         assertEq(SapperOperators(e.operators).slashBps(), 2_000);
         assertEq(SapperOperators(e.operators).maxOpenClaims(), 2);
         assertTrue(SapperCheckerNet(e.checkerNet).sapperRun(ours[0]));
