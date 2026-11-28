@@ -80,7 +80,7 @@ What each transition does to the finding's lock in the pot:
 | Replay fails or no majority | Released in full to the client's unlocked balance in the same transaction. |
 | `rate` | Severity is capped at the bonded severity. Reduced to `min(price(terms, severity), current lock)`. The difference returns to the client. Expiry moves to `reviewEndsAt + settleGrace`. |
 | `rate`, duplicate root cause | Released in full. |
-| Vote or `resolve`, lower severity | Reduced to `min(price(terms, finalSeverity), current lock)`. The difference returns to the client. |
+| Vote or `resolve`, lower severity | Reduced to `min(price(terms, finalSeverity), current lock)`. The difference returns to the client. The review period ends at once, so the finding is settleable. |
 | Vote or `resolve`, duplicate | Released in full. The root cause becomes available to a later finding. |
 | Vote or `resolve`, keep | Unchanged. The review period ends at once, so the finding is settleable. |
 | `settle` | Credited to the payees as earnings. |
