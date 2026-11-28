@@ -4,7 +4,7 @@
 
 A Sapper bounty pays only for an exploit that staked Checkers have replayed and confirmed. These contracts hold each client's bounty pot, send every claimed finding to Checkers who replay it, and release the bounty once a confirmed finding has been rated and the client's review period has passed. A client's unlocked balance stays withdrawable throughout.
 
-Solidity 0.8.24 against OpenZeppelin 5.4. Nothing here is upgradeable.
+Solidity 0.8.24 against OpenZeppelin 5.4. None of the Sapper contracts is upgradeable. The ERC-8004 identity registry that the deploy scripts create on a chain without one is a UUPS proxy, and [Identity registry owner](#identity-registry-owner) says who holds its upgrade key.
 
 ## Where they run
 
@@ -41,7 +41,7 @@ Current settings: review window 72 hours, rating window 7 days, settlement grace
 | `SapperValidationRegistry` | Minimal ERC-8004 validation registry bound to an existing identity registry. | live (v1.0.0) |
 | `SapperReceiptLog` | Write-once log of one Merkle root of step receipts per scan job. | live (v1.0.0) |
 
-`vendor/erc-8004` holds the ERC-8004 reference identity registry from [erc-8004/erc-8004-contracts](https://github.com/erc-8004/erc-8004-contracts), under its own [licence](vendor/erc-8004/LICENSE). The deploy scripts use it on chains that have no identity registry yet.
+`vendor/erc-8004` holds the ERC-8004 reference identity registry from [erc-8004/erc-8004-contracts](https://github.com/erc-8004/erc-8004-contracts), under its own [licence](vendor/erc-8004/LICENSE). The deploy scripts deploy it behind its UUPS proxy on chains that have no identity registry yet.
 
 The rest of this file describes the code on `main`.
 
@@ -239,9 +239,15 @@ Cannot:
 - change an existing lock, its expiry or its terms, or an existing bond or its frozen tiers;
 - move or reassign earnings already credited;
 - pause or gate `withdraw`, `withdrawEarnings` or `reclaimExpired`;
-- replace the gate on the pot or the Checker net once it is set, or upgrade any contract.
+- replace the gate on the pot or the Checker net once it is set, or upgrade a Sapper contract.
 
 Window changes apply to later claims and ratings. Expiries already written into locks do not move.
+
+### Identity registry owner
+
+When `IDENTITY_REGISTRY` is unset, the deploy creates the reference ERC-8004 identity registry behind a UUPS proxy, and its owner can replace the registry's implementation. The deploy hands that key to `OWNER` in the same run, since the registry has no two-step transfer. Without `OWNER`, as on Elysium, the deploying account keeps it along with the Sapper contracts.
+
+The registry holds no funds, and a new implementation cannot move tokens held by any Sapper contract. Its `ownerOf` does decide who may register an operator behind an agent, whether that operator can still claim, and who may open validation requests for an agent. A new implementation could let an account register or claim behind an agent it does not own, or refuse every operator. Settlements do not depend on the registry: a refused validation request is recorded as skipped. Where the deploy uses an existing registry, its own owner holds this key.
 
 ### Keeper
 
@@ -343,7 +349,7 @@ forge script script/Deploy.s.sol --rpc-url <rpc url> --broadcast <signer flags>
 | `OPERATOR_SLASH_BPS` | no | `1000` | Share of an operator's stake a failed replay costs, at most 5000. |
 | `OPERATOR_MAX_OPEN_CLAIMS` | no | `4` | Claims one operator may have open at a time. |
 | `SAPPER_CHECKERS` | no | none | Comma-separated Checker addresses flagged Sapper-run at deploy. Without at least three staked ones, no claim on a closed contract is accepted. |
-| `OWNER` | no | deployer | Receives a two-step ownership offer for the seven owned contracts. |
+| `OWNER` | no | deployer | Receives a two-step ownership offer for the seven owned contracts, and ownership of an identity registry the deploy creates. |
 | `DEPLOYMENT_NAME` | no | chain id | Output file name under `deployments/`. |
 
 The claim bond tiers default to shares of the stake token's supply at deploy, and the deployment JSON records them with the bond token, `resolverWindow`, the registry's address and settings, and whether operators are open.
